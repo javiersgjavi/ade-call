@@ -1,5 +1,5 @@
 import type { DirectAde } from './contract.mjs';
-import { customInstructionsText, geminiPromptText, render, systemPrompt, voiceLanguageText } from '../resources.mjs';
+import { agentSystemPrompt, customInstructionsText, geminiPromptText, render, systemPrompt, voiceLanguageText } from '../resources.mjs';
 
 // Names of the tools that change the ADE, as the instructions mention them.
 export const sendingTools = (ade: Pick<DirectAde, 'tools'>) => ade.tools.filter(t => t.sends && !t.keepsAuthorization).map(t => t.name).join(' or ') || 'the sending tool';
@@ -44,7 +44,13 @@ export interface SessionValues { callStart?: unknown; capabilities?: unknown; la
 // The instructions of a voice call: resources/system_prompt_voice.txt
 // filled with the ADE's own parts (resources/ade_prompts.json). The server
 // checks remain the boundary; this only guides.
-export function directInstructions(ade: Pick<DirectAde, 'name' | 'tools' | 'prompt'>, session: SessionValues = {}) {
+export function directInstructions(ade: Pick<DirectAde, 'name' | 'tools' | 'prompt' | 'persona'>, session: SessionValues = {}) {
+  const custom = session.custom?.trim();
+  const tail = custom ? `\n\n${customInstructionsText(custom)}` : '';
+  // Agent mode has its own instructions; the Gemini send steps are about
+  // proposing a send first, which agent mode does not do.
+  if (ade.persona) return render(agentSystemPrompt(), { name: ade.persona.name, NAME: ade.persona.name.toUpperCase(),
+    spoken_language: spokenLanguage(session.language), call_start: JSON.stringify(session.callStart || {}) }, 'system_prompt_agent.txt') + tail;
   const p = ade.prompt, target = p.target;
   const text = render(systemPrompt(), {
     ade: ade.name, role: p.role, target, Target: target[0].toUpperCase() + target.slice(1), source: p.source || `the ${target}`,
@@ -52,6 +58,5 @@ export function directInstructions(ade: Pick<DirectAde, 'name' | 'tools' | 'prom
     spoken_language: spokenLanguage(session.language), call_start: JSON.stringify(session.callStart || {}), ade_capabilities: JSON.stringify(session.capabilities || {})
   }, 'system_prompt_voice.txt');
   const gemini = session.provider === 'gemini' ? `\n${geminiPromptText({ target, sending: sendingTools(ade) })}` : '';
-  const custom = session.custom?.trim();
-  return `${text}${gemini}${custom ? `\n\n${customInstructionsText(custom)}` : ''}`;
+  return `${text}${gemini}${tail}`;
 }

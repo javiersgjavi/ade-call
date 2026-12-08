@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { directInstructions, languageReminder, spokenLanguage } from '../src/direct/prompt.mjs';
 import { t3DirectTools, T3_PROMPT } from '../src/direct/t3.mjs';
 import { orcaDirectTools, ORCA_PROMPT } from '../src/direct/orca.mjs';
+import { t3AgentTools } from '../src/direct/t3-agent.mjs';
 import { orcaTools } from '../src/adapters/orca/tools.mjs';
 import { render, resourceText, t3DeliveryPrompt, toolSchema, toolSpecs, type ParameterSpec } from '../src/resources.mjs';
 
@@ -66,7 +67,7 @@ test('voice_language.json names any language and accent it is given, and every t
 
 test('every error message key used in src exists, and every message is used', () => {
   // Keys appear literally: errorText('key') or as a ternary value passed to it.
-  const used = new Set([...code.matchAll(/'((?:ids|send|release|document|t3|orca)\.[a-z_.]+)'/g)].map(m => m[1]));
+  const used = new Set([...code.matchAll(/'((?:ids|send|release|document|t3|orca|agent)\.[a-z_.]+)'/g)].map(m => m[1]));
   for (const key of used) assert.ok(Object.hasOwn(errors, key), `error_messages.json: missing ${key}`);
   for (const key of Object.keys(errors)) assert.ok(used.has(key), `error_messages.json: ${key} is unused`);
 });
@@ -88,7 +89,7 @@ test('tools.json declares type, description and valid examples, and the offered 
     assert.ok(p.description && p.description.length >= 8, `${name}.${field}: description`);
     if (p.example !== undefined) assert.ok(valid(p, p.example), `${name}.${field}: example ${JSON.stringify(p.example)}`);
   }
-  const offered = [...t3DirectTools({ state: '/nonexistent' }), ...orcaDirectTools({ state: '/nonexistent' })];
+  const offered = [...t3DirectTools({ state: '/nonexistent' }), ...orcaDirectTools({ state: '/nonexistent' }), ...t3AgentTools({ projectId: 'p' }, { state: '/nonexistent' })];
   const key = (name: string) => name.endsWith('_read_document') ? 'read_document' : name;
   const vars = { max: 0, default: 0 };
   for (const tool of offered) {

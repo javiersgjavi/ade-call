@@ -85,12 +85,14 @@ export class T3Coordinator {
   }
   // Errors before the CLI send is attempted are NotDispatchedError: nothing
   // reached T3. Later ones may have delivered and stay uncertain.
-  async dispatch(request: { requestId: string; projectId: string; project: string; message: string; threadId?: string }, signal?: AbortSignal) {
+  // delivery 'agent': the agent mode's prompt (the user's words, nearly bare)
+  // instead of the messenger's, to the named thread or the main one alike.
+  async dispatch(request: { requestId: string; projectId: string; project: string; message: string; threadId?: string; delivery?: 'agent' }, signal?: AbortSignal) {
     let attempted = false;
     try { return await this.deliver(request, () => { attempted = true; }, signal); }
     catch (error) { throw attempted || error instanceof NotDispatchedError ? error : new NotDispatchedError(errorMessage(error), { cause: error }); }
   }
-  async deliver({ requestId, projectId, project, message, threadId }: { requestId: string; projectId: string; project: string; message: string; threadId?: string }, attempt: () => void, signal?: AbortSignal) {
+  async deliver({ requestId, projectId, project, message, threadId, delivery }: { requestId: string; projectId: string; project: string; message: string; threadId?: string; delivery?: 'agent' }, attempt: () => void, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const invalid = dispatchArgumentError({ requestId, projectId, project, message, threadId });
     if (invalid) throw new Error(invalid);
@@ -161,9 +163,9 @@ export class T3Coordinator {
         before = { ...(typeof current?.thread?.runCount === 'number' ? { runs: current.thread.runCount } : {}), latestRunId: current?.thread?.latestRunId ?? null };
         this.saveThread(main, explicit); this.registry();
       } else this.db.prepare('UPDATE dispatches SET targetTitle=? WHERE requestId=?').run(startTitle, requestId);
-      // resources/t3_delivery_prompt_{main,existing}.txt; the reference line stays
-      // in code because reads parse it back (REFERENCE).
-      const prompt = t3DeliveryPrompt(explicit ? 'existing' : 'main', { reference: referenceLine(requestId), message });
+      // resources/t3_delivery_prompt_{main,existing,agent}.txt; the reference line
+      // stays in code because reads parse it back (REFERENCE).
+      const prompt = t3DeliveryPrompt(delivery === 'agent' ? 'agent' : explicit ? 'existing' : 'main', { reference: referenceLine(requestId), message });
       signal?.throwIfAborted();
       // Durable before the CLI is invoked: a row still at attempted=0 provably
       // sent nothing. If another process released it meanwhile, nothing goes out.
@@ -248,6 +250,10 @@ export class T3Coordinator {
       this.db.exec('COMMIT');
       return errorText('t3.release.done', { when: e.when, where: e.where, next: errorText(more ? 't3.release.more' : 't3.release.open') });
     } catch (error) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw error; }
+  }
+  // The project's main thread, if one is registered (read only).
+  mainThread(projectId: string) {
+    return (this.db.prepare('SELECT threadId FROM main_threads WHERE projectId=?').get(projectId) as { threadId?: string } | undefined)?.threadId || null;
   }
   projectName(id: string) {
     try { return this.projects().find(p => p.id === id)?.name; } catch { return undefined; }

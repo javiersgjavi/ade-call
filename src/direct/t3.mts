@@ -172,8 +172,8 @@ function reread(data: T3Response, threadId: string, memory: ReadMemory, messages
 // Checks a read against the journal: a user message with the reference of an
 // uncertain send to this thread records it as delivered. Returns one line for
 // the model, or ''. A journal failure never fails the read.
-type Verify = (threadId: string, data: T3Response) => string;
-function readThreadTool(run: typeof t3, verify: Verify = () => ''): DirectTool {
+export type Verify = (threadId: string, data: T3Response) => string;
+export function readThreadTool(run: typeof t3, verify: Verify = () => ''): DirectTool {
   return { name: 't3_read_thread', ...toolSchema('t3_read_thread', { max: READ_MAX, default: READ_DEFAULT }),
     async execute(params, { signal, state }) {
       signal?.throwIfAborted();
@@ -209,23 +209,12 @@ function readThreadTool(run: typeof t3, verify: Verify = () => ''): DirectTool {
 }
 
 // --- Tools -------------------------------------------------------------------
-// Errors name threads and projects by full ID: the model sees the short form
-// it can pass back. The class (NotDispatchedError or not) is kept.
-function shortenError(error: unknown, state: DirectCallState) {
-  if (error instanceof Error) error.message = state.shorten(error.message);
-  return error;
-}
-const ID_FIELDS = ['projectId', 'threadId', 'parentThreadId', 'rootThreadId'];
-// documents: where t3_read_document finds projects (the real T3 installation by default).
-type ToolOptions = NonNullable<Parameters<typeof t3Tools>[0]> & { documents?: (signal?: AbortSignal) => Promise<Pick<Overview, 'projects'>> };
-
-// readRun serves the model's own thread reads (the read cache); sends keep
-// options.run, the plain CLI, through the coordinator.
-export function t3DirectTools(options: ToolOptions = {}, readRun?: typeof t3): DirectTool[] {
-  const [find, list, send] = t3Tools(options);
-  const journal = () => options.coordinatorFactory ? options.coordinatorFactory() : new T3Coordinator(options.state || defaultState(), options.run || t3);
-  // The journal is opened only when a user message carries a reference.
-  const verify: Verify = (threadId, data) => {
+// The T3 delivery journal of these tool options (opened per use, then closed).
+export const journalOf = (options: { coordinatorFactory?: () => T3Coordinator; state?: string; run?: typeof t3 }) =>
+  () => options.coordinatorFactory ? options.coordinatorFactory() : new T3Coordinator(options.state || defaultState(), options.run || t3);
+// The journal is opened only when a user message carries a reference.
+export function journalVerify(journal: () => T3Coordinator): Verify {
+  return (threadId, data) => {
     if (!sentReferences(data.messages).size) return '';
     try {
       const c = journal();
@@ -235,6 +224,23 @@ export function t3DirectTools(options: ToolOptions = {}, readRun?: typeof t3): D
       } finally { c.close(); }
     } catch { return ''; }
   };
+}
+// Errors name threads and projects by full ID: the model sees the short form
+// it can pass back. The class (NotDispatchedError or not) is kept.
+export function shortenError(error: unknown, state: DirectCallState) {
+  if (error instanceof Error) error.message = state.shorten(error.message);
+  return error;
+}
+const ID_FIELDS = ['projectId', 'threadId', 'parentThreadId', 'rootThreadId'];
+// documents: where t3_read_document finds projects (the real T3 installation by default).
+export type ToolOptions = NonNullable<Parameters<typeof t3Tools>[0]> & { documents?: (signal?: AbortSignal) => Promise<Pick<Overview, 'projects'>> };
+
+// readRun serves the model's own thread reads (the read cache); sends keep
+// options.run, the plain CLI, through the coordinator.
+export function t3DirectTools(options: ToolOptions = {}, readRun?: typeof t3): DirectTool[] {
+  const [find, list, send] = t3Tools(options);
+  const journal = journalOf(options);
+  const verify = journalVerify(journal);
   const document = documentTool({ id: 't3', overview: options.documents ?? (signal => t3Overview({ signal })) });
   // Short IDs become full IDs before the tool runs; a failure runs nothing.
   const resolveIds = (params: Record<string, unknown>, state: DirectCallState) => {

@@ -4,7 +4,7 @@ import type { DeliveredThread, DirectAde } from '../direct/contract.mjs';
 import { StatusError } from '../shared/contracts.mjs';
 import WebSocket from 'ws';
 import { randomUUID } from 'node:crypto';
-import { noticeBody, noticeHeader, USER_QUIET_MS, type ThreadNotice } from '../conversation/thread-watch.mjs';
+import { noticeText, USER_QUIET_MS, type ThreadNotice } from '../conversation/thread-watch.mjs';
 import { DirectSession, requestIdFor, toolFailure, type ToolRun } from '../direct/session.mjs';
 import { callLanguage, directInstructions, languageReminder } from '../direct/prompt.mjs';
 import { redact } from '../direct/text.mjs';
@@ -631,8 +631,7 @@ export class GeminiCalls {
     for (const call of this.sessions.values()) {
       if (notice.conversationId && call.conversationId && notice.conversationId !== call.conversationId) continue;
       if (!this.speakable(call)) continue;
-      const body = noticeBody(notice, notice.kind === 'progress' ? 400 : 2000);
-      this.system(call, noticeHeader(notice) + (body ? `\n${voiceNoteText('agentMessage', { body })}` : ''), !notice.quiet);
+      this.system(call, noticeText(notice, this.ade.persona), !notice.quiet);
       sent = true;
     }
     return sent;

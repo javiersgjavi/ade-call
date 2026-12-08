@@ -81,5 +81,9 @@
   "orca.send.in_flight": "Another send to this project is in progress right now ({{when}}, {{where}}); its delivery is still uncertain. Nothing was sent now. Wait for its result, {{check}} and do not repeat it.",
   "orca.send.blocked": "An earlier send to this project has an uncertain delivery ({{when}}, {{where}}): it may have arrived without an answer. For safety nothing more is sent to this project until it is cleared up. Nothing was sent now. {{Check}} and tell the user what you see. Orca does not allow checking delivery by reference: if you do not see that it arrived and the user decides to unblock or resend, call orca_release_uncertain and then, if they asked, resend.",
   "orca.send.uncertain": "Uncertain delivery in Orca: there is no confirmed receipt of the send {{where}}, and it may have arrived. Do not repeat it; {{check}} and tell the user what you see.",
-  "orca.release.unread": "Before releasing it has to be checked: read terminal {{terminal}} now with orca_read_terminal and tell the user what you see. Nothing was changed."
+  "orca.release.unread": "Before releasing it has to be checked: read terminal {{terminal}} now with orca_read_terminal and tell the user what you see. Nothing was changed.",
+  "agent.unknown_project": "The agent's project is not in T3 (removed, or the agent mode setting names another installation). Nothing was sent. Tell the user it cannot reach you right now; the owner must fix the setting.",
+  "agent.journal_unavailable": "The conversation could not be located: ADE Call's journal is not available. Nothing was read.",
+  "agent.no_conversation": "There is no conversation yet: nothing has been said to the agent from a call. The first message starts it.",
+  "agent.catalog_unavailable": "The conversation could not be read when the call started; read it with agent_read when needed."
 }

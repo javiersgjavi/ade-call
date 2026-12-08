@@ -10,6 +10,7 @@ Start with the [project README](../README.md) for what the project is and a quic
 | [Configuration](configuration.md) | Directories, `config.json` fields, environment variables, interface language, time zone |
 | [Access](access.md) | Pairing browsers, sessions, listing and revoking, origin and proxy model |
 | [Deployment](deployment.md) | systemd user service, phone access over HTTPS (Caddy or Tailscale Serve), project sync timer, updates, backups |
+| [Agent mode](agent-mode.md) | Pinning an installation to one T3 project so the voice speaks as its agent |
 | [Troubleshooting](troubleshooting.md) | Symptoms and fixes, logs, voice diagnostics, diagnostic recordings, manual recovery |
 
 ## Understanding it

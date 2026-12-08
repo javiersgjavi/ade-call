@@ -17,6 +17,7 @@ import type { Duplex } from 'node:stream';
 import { CONFIG_FIELDS, INSTRUCTIONS_FIELD, MAX_INSTRUCTIONS, VOICE_FIELDS, readConfig, updateConfig, validateInstructions, validateKey, validateVoiceSettings, voiceOptions, type VoiceSettings } from './voice/settings.mjs';
 import { ProjectContext } from './conversation/context.mjs';
 import { ades, getAde } from './adapters/registry.mjs';
+import { agentConfig, t3AgentAde, type AgentConfig } from './direct/t3-agent.mjs';
 import { Discovery } from './adapters/discovery.mjs';
 import { BrowserAccess, REMEMBER_SECONDS } from './access/browsers.mjs';
 import { ThreadWatch } from './conversation/thread-watch.mjs';
@@ -61,6 +62,10 @@ for (const field of VOICE_FIELDS) realtimeSettings[field] = text(config[CONFIG_F
 let customInstructions: string | undefined;
 try { customInstructions = validateInstructions(config[INSTRUCTIONS_FIELD]); }
 catch (error) { throw new Error(`config.json ${INSTRUCTIONS_FIELD}: ${errorMessage(error)}`, { cause: error }); }
+// Agent mode (docs/agent-mode.md): T3 calls speak as one project's agent.
+let agent: AgentConfig | undefined;
+try { agent = agentConfig(config.agent); }
+catch (error) { throw new Error(`config.json agent: ${errorMessage(error)}`, { cause: error }); }
 // The provider of the next call: the configured model decides.
 const provider = (): VoiceProvider => isGeminiModel(realtimeSettings.model) ? 'gemini' : 'realtime';
 const geminiSettings = () => ({ model: realtimeSettings.model, voice: realtimeSettings.geminiVoice });
@@ -92,7 +97,7 @@ for (const adapter of Object.values(ades)) {
     read: threadId => readThread(['thread', 'show', threadId, '--messages', '4'], { timeout: 8000 }) as Promise<T3Response>,
     deliver: notice => notice.conversationId !== store.conversation(backend).id || engines(runtime).some(e => e.threadNotice(notice))
   }) : null;
-  const ade = adapter.direct?.({ snapshot: () => context.snapshot });
+  const ade = agent && adapter.id === 't3' ? t3AgentAde(agent) : adapter.direct?.({ snapshot: () => context.snapshot });
   if (ade) {
     const delivered = (thread: { threadId: string; runId: string | null; link: string | null; project: string }, conversationId?: string) => runtime.watch?.add({ ...thread, conversationId });
     const read = (threadId: string) => runtime.watch?.markRead(threadId);

@@ -36,6 +36,10 @@ the model calls a send with no new user turn, the server refuses
 its own, repeats a send, or chains two sends off one "yes"; it does not by
 itself prove the user said yes.
 
+In [agent mode](agent-mode.md) the prompt layer differs: there is one
+destination and the user is talking to the agent, so the model passes each request
+on in the turn the user says it, without a proposal. The server rule is the same.
+
 A transcript that only recites the recognition hints given to the transcription
 model (three or more of those names and no other word, such as "t3, ADE Call,
 Claude, Codex, …", which the model can return for a short or unclear sound) is
