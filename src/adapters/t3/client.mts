@@ -1,6 +1,6 @@
 import { cliFailure } from '../cli-failure.mjs';
 import type { Project, Thread, ThreadReference, T3Response, Warning, Overview } from '../../shared/contracts.mjs';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
@@ -42,10 +42,33 @@ export async function t3(args: string[], { timeout = 20_000, signal }: { timeout
     return JSON.parse(stdout) as T3Response | Thread[];
   } catch (error) {
     signal?.throwIfAborted();
+    // Only sends get the refusal: reads keep their usual errors.
+    const refused = args[0] === 'thread' && (args[1] === 'start' || args[1] === 'send') ? t3Refusal(error) : null;
+    // Only the refusal's name leaves; never the CLI output.
+    if (refused) throw new T3RefusedError(refused);
     // CLI stderr may contain prompts or credentials. Keep it server-side.
     // eslint-disable-next-line preserve-caught-error -- Do not attach private CLI output to public errors.
     throw new Error(cliFailure('T3', error));
   }
+}
+// Refusals T3 makes while validating a command, before it creates or sends
+// anything (checked against T3 0.1.9 and 0.1.10). Only these exact messages
+// prove that nothing happened; any other failure of a send stays uncertain.
+const REFUSALS = [
+  ['no_default_model', /^Pass modelSelection: the project has no default model\./m],
+  ['unknown_project', /^No T3 Code project matches '[^'\n]*'\./m],
+] as const;
+export type T3Refusal = typeof REFUSALS[number][0];
+export class T3RefusedError extends Error {
+  refusal: T3Refusal;
+  constructor(refusal: T3Refusal) { super(`T3 refused the command (${refusal}); nothing was created or sent.`); this.name = 'T3RefusedError'; this.refusal = refusal; }
+}
+function t3Refusal(error: unknown): T3Refusal | null {
+  const e = error as { code?: unknown; killed?: boolean; stdout?: unknown; stderr?: unknown } | null;
+  // A clean exit with a status: not a crash, a timeout or a signal.
+  if (!e || typeof e.code !== 'number' || e.killed) return null;
+  const output = `${typeof e.stderr === 'string' ? e.stderr : ''}\n${typeof e.stdout === 'string' ? e.stdout : ''}`;
+  return REFUSALS.find(([, pattern]) => pattern.test(output))?.[0] ?? null;
 }
 // What reaches the model when T3's local projection cannot be read: SQLite
 // messages are English and may carry paths.
@@ -276,4 +299,34 @@ export function t3ThreadGone(threadId: string, base = t3Base) {
       return !row || row.deleted_at != null;
     });
   } catch { return false; }
+}
+
+// The model a new thread of this project starts with when the project has no
+// default (T3 then refuses a start without one): the model of the project's
+// most recently updated thread, or of any project's, as the user last chose it
+// in T3. Null when the project has a default, or nothing usable is found. Read
+// only: the projection and T3's settings file.
+export function t3StartModel(projectId: string, base = t3Base): { provider: string; model: string } | null {
+  try {
+    if (projectOverride(projectId, base)) return null;
+    return localRead(base, db => {
+      const project = db.prepare('SELECT default_model_selection_json AS selection FROM projection_projects WHERE project_id = ?').get(projectId) as { selection: string | null } | undefined;
+      if (project?.selection) return null;
+      const latest = (scope: string, ...args: string[]) => {
+        for (const row of db.prepare(`SELECT payload_json FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL ${scope} ORDER BY updated_at DESC LIMIT 20`).all(...args) as { payload_json: string }[]) {
+          try {
+            const selection = JSON.parse(row.payload_json)?.modelSelection;
+            if (cliId(selection?.instanceId) && cliId(selection?.model)) return { provider: selection.instanceId as string, model: selection.model as string };
+          } catch { /* Another row. */ }
+        }
+        return null;
+      };
+      return latest('AND project_id = ?', projectId) ?? latest('');
+    });
+  } catch { return null; }
+}
+function projectOverride(projectId: string, base: string) {
+  let settings: { projectSettingsOverrides?: Record<string, { defaultModelSelection?: unknown }> };
+  try { settings = JSON.parse(readFileSync(join(base, 'userdata/settings.json'), 'utf8')); } catch { return false; }
+  return !!settings?.projectSettingsOverrides?.[projectId]?.defaultModelSelection;
 }

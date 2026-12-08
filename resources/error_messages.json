@@ -40,6 +40,8 @@
   "t3.send.wrong_project": "Thread {{thread}} belongs to {{owner}}, not to \"{{project}}\". Nothing was sent. If it is the thread the user accepted, repeat the send with {{retry}}; if not, ask them.",
   "t3.send.archived": "Thread {{thread}} is archived and does not accept sends. Nothing was sent. Propose to the user sending it to the project's main thread (without threadId) or to another open thread, and wait for their yes.",
   "t3.send.unconfirmed_thread": "T3 answered the send without confirming the destination thread: the message may have reached thread {{thread}}. Do not repeat it; read that thread now with t3_read_thread and tell the user what you see.",
+  "t3.send.refused_no_model": "T3 refused to create the thread \"{{title}}\": the project has no default model and none of its threads shows one to reuse. Nothing was sent and nothing is blocked; do not retry it. Tell the user to choose a default model for the project in T3, or offer to send it to one of its existing threads.",
+  "t3.send.refused_unknown_project": "T3 does not know that project, so nothing was sent and nothing is blocked. Check the project in the catalog and do not retry the same ID.",
   "t3.send.unconfirmed_new_thread": "T3 answered without returning the ID of the new thread: \"{{title}}\" may have been created with the message. Do not repeat it; find it now with t3_find_threads, read it and tell the user what you see.",
   "t3.release.unread": "Before releasing it has to be checked: read thread {{thread}} now with t3_read_thread and tell the user whether their message is there. Nothing was changed.",
   "t3.release.not_blocked": "NOT BLOCKED: no uncertain send is blocking this project. Nothing was changed or sent.",

@@ -117,7 +117,10 @@ rule and the uncertain block are for.
 ## Uncertain deliveries
 
 If a send fails after the CLI was invoked (a timeout, a crash, an answer that
-does not confirm the thread), it may have arrived. The server never retries
+does not confirm the thread), it may have arrived. The one exception is a T3
+refusal recognised by its exact message as made while validating, before
+anything is created (for example a project without a default model): it is
+`rejected` and blocks nothing ([T3](t3.md#main-thread)). The server never retries
 it. The row stays `unknown`, the model is told "Delivery not confirmed: it may
 have happened. Do not repeat it", and the project is blocked: while any row of
 that project is `pending` or `unknown`, every new send to it is refused with
@@ -126,7 +129,7 @@ an error saying when and where the earlier send went and how to check it.
 ```mermaid
 stateDiagram-v2
   [*] --> pending: row written, attempted=0
-  pending --> rejected: failed before CLI
+  pending --> rejected: failed before CLI, or refused by T3 while validating
   pending --> delivered: CLI confirmed
   pending --> unknown: failed after CLI invoked
   pending --> released: other process, never attempted

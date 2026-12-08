@@ -211,13 +211,15 @@ test('T3 voice instructions keep every rule area and stay compact', () => {
   // The search guidance for described topics and main threads added about 260 (8427 → 8689).
   // Heard-to-the-end acceptance, lone words and project matching added about 210 (8682 → 8895).
   // Saying that the main thread is omitted threadId, never a listed thread, added about 60 (8930 → 8988).
-  assert.ok(voice.length < 9000, `compact voice instructions (${voice.length} chars)`);
+  // A follow-up goes to the thread being discussed, not to a new main thread, added about 70 (8988 → 9060).
+  assert.ok(voice.length < 9100, `compact voice instructions (${voice.length} chars)`);
   assert.match(voice, /Before each t3_send_message propose it in one short, natural sentence/);
   assert.match(voice, /name the thread or project only if the user did not name it or to tell candidates apart/);
   // Only a yes to the voice's proposal authorizes (also one that cuts it off); lone words and wrong matches do not.
   assert.match(voice, /of your proposal authorizes a send/);
   assert.match(voice, /a lone word, number or name that accepts no proposal \(often a transcription artifact\)/);
   assert.match(voice, /A yes that cuts your proposal off accepts it if message and recipient are what the user asked for; otherwise ask/);
+  assert.match(voice, /Send to the thread the user names or is following up on \(the one you just read or sent to: name it in the proposal\)/);
   assert.match(voice, /never pick one silently/);
   assert.match(voice, /never present another project or thread as the one asked for/);
   assert.match(voice, /completed means the agent finished its turn/);
