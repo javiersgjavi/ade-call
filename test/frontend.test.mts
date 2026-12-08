@@ -28,9 +28,9 @@ test('call-only controls and gated sections start hidden', () => {
 });
 
 test('one voice design per provider (GPT Realtime or Gemini Live), always with direct tools', () => {
-  assert.deepEqual([...html.matchAll(/<select id="([^"]+)"/g)].map(m => m[1]), ['ui-language', 'setting-model', 'setting-reasoning', 'setting-voice', 'setting-gemini-voice', 'setting-eagerness', 'setting-noise', 'setting-transcription'], 'the interface language and the server-wide voice settings');
+  assert.deepEqual([...html.matchAll(/<select id="([^"]+)"/g)].map(m => m[1]), ['ui-language', 'setting-model', 'setting-reasoning', 'setting-voice', 'setting-gemini-voice', 'setting-eagerness', 'setting-noise', 'setting-transcription', 'agent-ade', 'agent-project', 'agent-thread', 'agent-workspace'], 'the interface language, the server-wide voice settings and agent mode');
   assert.doesNotMatch(app, /realtime-model|voice-model|localStorage[^;]*model/, 'the voice model is one server setting, not a per-browser choice');
-  assert.match(html, /<span id="voice-name" class="voice-name">GPT Realtime<\/span><span class="voice-chips"><span id="voice-reasoning" class="voice-chip" hidden><\/span><span id="voice-language" class="voice-chip" hidden><\/span><\/span>/);
+  assert.match(html, /<span id="voice-name" class="voice-name">GPT Realtime<\/span><span class="voice-chips"><span id="voice-reasoning" class="voice-chip" hidden><\/span><span id="voice-language" class="voice-chip" hidden><\/span><span id="voice-agent" class="voice-chip" hidden><\/span><\/span>/);
   assert.doesNotMatch(html, /id="voice-model"|stage-title|id="transcript"/, 'no model details, stage kicker or live caption: the conversation panel shows the transcript');
   assert.match(app, /provider: 'realtime'/);
 });
@@ -422,7 +422,7 @@ test('after a reload Settings shows the stored language and server values, and t
   // Language: this browser's localStorage, put back into the select on load.
   assert.match(app, /\$\('ui-language'\)\.value = storedPreference\(localStorage\);/);
   // Voice and key: read from the server each time Settings opens, never from this browser.
-  assert.match(app, /if \(signedIn\) \{\s*void refreshBrowsers\(\);\s*void loadVoiceSettings\(\);\s*watchSettingsBusy\(\);\s*\}/);
+  assert.match(app, /if \(signedIn\) \{\s*void refreshBrowsers\(\);\s*void loadVoiceSettings\(\);\s*void loadAgentSettings\(\);\s*watchSettingsBusy\(\);\s*\}/);
   assert.match(app, /select\.value = pendingVoice\[field\] \?\? result\.settings\[field\];/);
   // Custom instructions: text being edited is never replaced, and is sent as typed for the server to validate.
   // Only loadVoiceSettings and the instructions' own save fill the textarea, as InstructionsSync decides.

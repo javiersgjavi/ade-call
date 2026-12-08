@@ -157,8 +157,10 @@ export class RealtimeCalls {
   // service waits for it as it waits for a call (see shutdown in server.mts).
   get working() { return this.running > 0; }
   // instructions: null clears them; undefined keeps them.
-  configure({ settings, key, instructions }: { settings?: RealtimeSettings; key?: string | null; instructions?: string | null }) {
+  // ade: a new set of direct tools (agent mode changed in Settings); the next call uses it.
+  configure({ settings, key, instructions, ade }: { settings?: RealtimeSettings; key?: string | null; instructions?: string | null; ade?: DirectAde }) {
     if (this.busy) throw new Error('End the call before changing the voice settings.');
+    if (ade) this.ade = ade;
     if (settings) this.apply(settings);
     if (instructions !== undefined) this.instructions = instructions || undefined;
     if (key !== undefined) this.key = key || undefined;

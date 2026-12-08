@@ -39,3 +39,27 @@ export function agentConfig(value: unknown): AgentConfig | undefined {
     ...optional('provider', x => typeof x === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(x.trim()), 'an Orca agent provider in lowercase, such as "claude" or "codex"'),
     ...optional('name', x => typeof x === 'string' && !!x.trim() && x.trim().length <= 60 && !/\p{Cc}/u.test(x), 'a short single-line text (up to 60 characters)') } as AgentConfig;
 }
+
+// What Settings offers for an ADE, from its discovery overview: projects with
+// their open top-level threads (T3) or their workspaces (Orca), by name.
+export interface AgentChoices { projects: { id: string; name: string; threads?: { id: string; title: string }[]; workspaces?: { id: string; name: string }[] }[] }
+type ChoiceSource = {
+  projects: { id: string; name: string }[];
+  threads?: { threadId: string; projectId: string; title?: string; parentThreadId?: string; archived?: boolean; deletedAt?: string; updatedAt?: string }[];
+  workspaces?: { id: string; projectId: string; name?: string }[];
+};
+export function agentChoices(ade: AgentConfig['ade'], data: ChoiceSource): AgentChoices {
+  const recent = (t: { updatedAt?: string }) => Date.parse(t.updatedAt || '') || 0;
+  return { projects: data.projects.map(p => ade === 't3'
+    ? { id: p.id, name: p.name, threads: (data.threads || []).filter(t => t.projectId === p.id && !t.parentThreadId && !t.archived && !t.deletedAt)
+      .toSorted((a, b) => recent(b) - recent(a)).slice(0, 50).map(t => ({ id: t.threadId, title: t.title || '' })) }
+    : { id: p.id, name: p.name, workspaces: (data.workspaces || []).filter(w => w.projectId === p.id).map(w => ({ id: w.id, name: w.name || '' })) }) };
+}
+// Why a valid config does not match what the ADE has now, or null. A thread
+// may be older than the offered list: only its project is checked then.
+export function agentChoiceError(agent: AgentConfig, choices: AgentChoices) {
+  const project = choices.projects.find(p => p.id === agent.projectId);
+  if (!project) return 'That project is not in the ADE now.';
+  if (agent.ade === 'orca' && !project.workspaces?.some(w => w.id === agent.worktreeId)) return 'That workspace is not in the project now.';
+  return null;
+}

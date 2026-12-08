@@ -76,6 +76,14 @@ export interface StatusResponse {
   conversation: Conversation; lastCall?: CallHistory; limitation?: string;
   voiceReady: boolean; voiceModel: { provider: VoiceProvider; model: string; reasoning: string; eagerness: string; noiseReduction: string; voice: string };
   eventCursor: number; voiceActive: string[]; serviceBusy: boolean;
+  // Agent mode: the ADE whose calls speak as one agent, and its name.
+  agent: { ade: string; name: string | null } | null;
+}
+// GET/POST /api/settings/agent: the agent mode setting and what can be chosen.
+export interface AgentSettingsResponse {
+  agent: { ade: 't3' | 'orca'; projectId: string; threadId?: string; worktreeId?: string; provider?: string; name?: string } | null;
+  name: string | null; busy: boolean;
+  options: Record<string, { projects: { id: string; name: string; threads?: { id: string; title: string }[]; workspaces?: { id: string; name: string }[] }[]; error?: boolean }>;
 }
 // GET/POST /api/settings/voice and POST /api/settings/key: the server-wide voice
 // settings, the values each one accepts and whether a key exists (never the key).

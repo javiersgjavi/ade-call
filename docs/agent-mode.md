@@ -12,7 +12,16 @@ adds no reasoning or knowledge of its own.
 
 ## Turning it on
 
-Add an `agent` object to `config.json` and restart the service:
+In **Settings → Voice → Agent mode**, choose the ADE, then the project and either
+the conversation (T3) or the workspace and, optionally, the agent to start when
+none is running (Orca). You can also set the name the voice speaks as. Then save.
+Everything is chosen by name from what the ADE has now. It applies from the next
+call, without a restart, and cannot be changed while a call is active or
+connecting. Choosing "Off" returns to messenger mode. While agent mode is on, the
+call screen shows "Agent: <name>".
+
+The same setting is the `agent` object of `config.json`; written by hand, it
+needs a restart:
 
 ```json
 {
@@ -37,8 +46,9 @@ For an agent in Orca:
 | `provider` | Orca | no | The agent to start in that workspace (`claude`, `codex`…) when none is running. Without it, a request with no agent running sends nothing. |
 | `name` | both | no | The name the voice speaks as. Defaults to the project's name. |
 
-An invalid value stops startup with an error that names the field. Only the
-runtime of the chosen ADE changes; the other one, if available, keeps the usual
+An invalid value stops startup with an error that names the field. The page also
+checks that the project (and, for Orca, the workspace) exists in the ADE before
+saving. Only the runtime of the chosen ADE changes; the other one, if available, keeps the usual
 messenger mode. Removing the field returns the installation to messenger mode.
 
 ## Orca

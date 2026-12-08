@@ -1,4 +1,4 @@
-import type { Capabilities, Overview, LiveResponse, Workspace, StatusResponse, CallEvent, CallsResponse, VoiceToolData, VoiceSettingsResponse, VoiceSettingField, VoiceProvider } from '../src/shared/contracts.mjs';
+import type { Capabilities, Overview, LiveResponse, Workspace, StatusResponse, CallEvent, CallsResponse, VoiceToolData, VoiceSettingsResponse, VoiceSettingField, VoiceProvider, AgentSettingsResponse } from '../src/shared/contracts.mjs';
 import type { Snapshot } from '../src/shared/contracts.mjs';
 interface Elements {
   'refresh-browsers': HTMLElementTagNameMap['button'];
@@ -20,6 +20,14 @@ interface Elements {
   'instructions-form': HTMLElementTagNameMap['form'];
   'custom-instructions': HTMLElementTagNameMap['textarea'];
   'save-instructions': HTMLElementTagNameMap['button'];
+  'agent-form': HTMLElementTagNameMap['form'];
+  'agent-ade': HTMLElementTagNameMap['select'];
+  'agent-project': HTMLElementTagNameMap['select'];
+  'agent-thread': HTMLElementTagNameMap['select'];
+  'agent-workspace': HTMLElementTagNameMap['select'];
+  'agent-provider': HTMLElementTagNameMap['input'];
+  'agent-name': HTMLElementTagNameMap['input'];
+  'save-agent': HTMLElementTagNameMap['button'];
   'key-form': HTMLElementTagNameMap['form'];
   'openai-key': HTMLElementTagNameMap['input'];
   'reveal-key': HTMLElementTagNameMap['button'];
@@ -115,7 +123,8 @@ function linkify(text: string) {
 
 function notice(text: string) { $('notice').textContent = text; $('notice').hidden = !text; }
 function setConnection(state: string, text: string) { $('connection').dataset.state = state; $('connection').textContent = text; }
-function adeName() { return adeOptions().find(option => option.dataset.ade === backend)?.querySelector('.ade-name')?.textContent || backend; }
+function adeName() { return adeLabel(backend); }
+function adeLabel(id: string) { return adeOptions().find(option => option.dataset.ade === id)?.querySelector('.ade-name')?.textContent || id; }
 // The switch is built from the server's ADE list; the sliding thumb follows the checked index.
 function markAde() {
   const options = adeOptions(), index = Math.max(0, options.findIndex(option => option.dataset.ade === backend));
@@ -183,7 +192,7 @@ function showLogin() {
 type ApiResult<P extends string> = P extends '/api/browsers' ? { devices: PairedBrowser[]; currentId: string | null } : P extends '/api/browsers/pair' ? PairInvite : P extends '/api/status' ? StatusResponse
   : P extends `/api/calls${string}` ? CallsResponse : P extends '/api/live' ? LiveResponse
   : P extends '/api/context' ? Snapshot : P extends `/api/projects${string}` ? Overview & { pending?: boolean; generation?: string }
-  : P extends `/api/settings/${string}` ? VoiceSettingsResponse
+  : P extends '/api/settings/agent' ? AgentSettingsResponse : P extends `/api/settings/${string}` ? VoiceSettingsResponse
   : Record<string, unknown>;
 async function api<P extends string>(path: P, data?: Record<string, unknown>, signal?: AbortSignal): Promise<ApiResult<P>> {
   const selected = backend, generation = viewGeneration;
@@ -386,6 +395,10 @@ function renderModel(status: Pick<StatusResponse, 'voiceModel'>) {
 // boot and after Settings changes the voice or the key.
 function showVoice(status: StatusResponse) {
   renderModel(status);
+  // Agent mode: the calls of that ADE speak as one agent.
+  const agent = status.agent?.ade === backend ? status.agent.name : null;
+  $('voice-agent').textContent = agent ? t('stage.agent', { name: agent }) : '';
+  $('voice-agent').hidden = !agent;
   voiceReady = !!status.voiceReady; voiceProvider = status.voiceModel.provider || 'realtime';
   const direct = !!status.ades.find(ade => ade.id === backend)?.direct;
   if (callId || stream || restarting) return;
@@ -778,8 +791,9 @@ function saveVoiceField(field: VoiceSettingField, value: string) {
   });
 }
 const localCall = () => !!(stream || callId || restarting) || stage.dataset.state === 'connecting';
-type FormStatus = 'voice-status' | 'instructions-status' | 'key-status' | 'gemini-key-status';
+type FormStatus = 'voice-status' | 'instructions-status' | 'key-status' | 'gemini-key-status' | 'agent-status';
 type KeyButton = 'save-key' | 'remove-key' | 'save-gemini-key' | 'remove-gemini-key' | 'save-instructions';
+const AGENT_FIELDS = ['agent-ade', 'agent-project', 'agent-thread', 'agent-workspace', 'agent-provider', 'agent-name', 'save-agent'] as const;
 function formStatus(id: FormStatus, text: string, state: 'ok' | 'error' | '' = '') {
   const node = $(id); node.textContent = text; if (state) node.dataset.state = state; else delete node.dataset.state;
 }
@@ -789,6 +803,7 @@ function lockSettings() {
   for (const id of ['save-key', 'remove-key', 'openai-key'] as const) $(id).disabled = locked || busy('save-key', 'remove-key');
   for (const id of ['save-gemini-key', 'remove-gemini-key', 'gemini-key'] as const) $(id).disabled = locked || busy('save-gemini-key', 'remove-gemini-key');
   for (const id of ['save-instructions', 'custom-instructions'] as const) $(id).disabled = locked || busy('save-instructions');
+  for (const id of AGENT_FIELDS) $(id).disabled = locked || !agentSaved || $('save-agent').hasAttribute('aria-busy');
   const note = locked && voiceSaved ? t('settings.inCall') : '';
   if (note || $('voice-status').textContent === t('settings.inCall')) formStatus('voice-status', note);
 }
@@ -848,6 +863,72 @@ async function saveSettings(button: KeyButton, status: FormStatus, path: '/api/s
 }
 $('voice-form').onsubmit = event => event.preventDefault();
 for (const field of VOICE_FIELDS) $(VOICE_SELECTS[field]).onchange = () => saveVoiceField(field, $(VOICE_SELECTS[field]).value);
+// Agent mode (docs/agent-mode.md): one agent the voice speaks as, chosen by
+// name from what each ADE has. Saved with its button; applies from the next call.
+let agentSaved: AgentSettingsResponse | null = null, agentRequest = 0;
+const option = (value: string, label: string) => { const node = el('option', null, label); node.value = value; return node; };
+function agentProject() {
+  const ade = $('agent-ade').value;
+  return agentSaved?.options[ade]?.projects.find(p => p.id === $('agent-project').value);
+}
+// Shows the rows of the chosen ADE and fills the selects below the project.
+function showAgentRows(keep?: AgentSettingsResponse['agent']) {
+  const ade = $('agent-ade').value, on = !!ade;
+  const projects = agentSaved?.options[ade]?.projects || [];
+  if (keep !== undefined || ![...$('agent-project').options].some(o => o.value && projects.some(p => p.id === o.value))) {
+    $('agent-project').replaceChildren(...projects.map(p => option(p.id, p.name)));
+    if (keep?.projectId) $('agent-project').value = keep.projectId;
+  }
+  const project = agentProject();
+  const threads = project?.threads || [], workspaces = project?.workspaces || [];
+  const thread = keep !== undefined ? keep?.threadId || '' : $('agent-thread').value;
+  $('agent-thread').replaceChildren(option('', t('settings.agentMainThread')), ...threads.map(th => option(th.id, th.title || t('settings.agentUntitled'))));
+  // A configured thread older than the list stays selectable.
+  if (thread && !threads.some(th => th.id === thread)) $('agent-thread').append(option(thread, thread));
+  $('agent-thread').value = thread;
+  const workspace = keep !== undefined ? keep?.worktreeId || '' : $('agent-workspace').value;
+  $('agent-workspace').replaceChildren(...workspaces.map(w => option(w.id, w.name || t('settings.agentUntitled'))));
+  if (workspace) $('agent-workspace').value = workspace;
+  if (keep !== undefined) { $('agent-provider').value = keep?.provider || ''; $('agent-name').value = keep?.name || ''; }
+  $('agent-name').placeholder = project?.name || '';
+  const rows: Record<string, boolean> = { project: on, thread: on && ade === 't3', workspace: on && ade === 'orca', provider: on && ade === 'orca', name: on };
+  for (const row of $('agent-form').querySelectorAll<HTMLElement>('[data-agent-row]')) row.hidden = !rows[row.dataset.agentRow!];
+  if (on && !projects.length) formStatus('agent-status', t('settings.agentNoProjects'), 'error');
+}
+function showAgentSettings(result: AgentSettingsResponse) {
+  agentSaved = result;
+  const ades = Object.keys(result.options);
+  $('agent-ade').replaceChildren(option('', t('settings.agentOff')), ...ades.map(id => option(id, t('settings.agentOn', { ade: adeLabel(id) }))));
+  $('agent-ade').value = result.agent?.ade || '';
+  showAgentRows(result.agent);
+  lockSettings();
+}
+async function loadAgentSettings() {
+  const request = ++agentRequest;
+  try {
+    const result = await api('/api/settings/agent');
+    if (request === agentRequest) showAgentSettings(result);
+  } catch (error) { if (request === agentRequest) formStatus('agent-status', t('settings.loadFailed') + ' ' + errorMessage(error), 'error'); }
+}
+$('agent-ade').onchange = () => { formStatus('agent-status', ''); $('agent-project').replaceChildren(); showAgentRows(); };
+$('agent-project').onchange = () => { formStatus('agent-status', ''); $('agent-thread').value = ''; $('agent-workspace').replaceChildren(); showAgentRows(); };
+$('agent-form').onsubmit = async event => {
+  event.preventDefault();
+  const ade = $('agent-ade').value, text = (id: 'agent-thread' | 'agent-workspace' | 'agent-provider' | 'agent-name') => $(id).value.trim() || undefined;
+  const agent = !ade ? null : { ade, projectId: $('agent-project').value,
+    ...(ade === 't3' ? { threadId: text('agent-thread') } : { worktreeId: text('agent-workspace'), provider: text('agent-provider') }), name: text('agent-name') };
+  $('save-agent').setAttribute('aria-busy', 'true'); lockSettings();
+  formStatus('agent-status', t('settings.saving'));
+  try {
+    agentRequest++;
+    const result = await api('/api/settings/agent', { agent: agent && JSON.parse(JSON.stringify(agent)) });
+    showAgentSettings(result);
+    formStatus('agent-status', result.agent ? t('settings.agentSaved', { name: result.name || '' }) : t('settings.agentCleared'), 'ok');
+    void refreshVoice();
+  } catch (error) {
+    formStatus('agent-status', errorMessage(error), 'error');
+  } finally { $('save-agent').removeAttribute('aria-busy'); lockSettings(); }
+};
 // Custom instructions: saved with their button; empty text removes them.
 $('custom-instructions').oninput = () => { instructionsSync.input(); formStatus('instructions-status', ''); };
 $('instructions-form').onsubmit = async event => {
@@ -906,10 +987,10 @@ function openSettings(tab?: SettingsTab) {
   $('settings').dataset.signedIn = String(signedIn);
   for (const block of $('settings').querySelectorAll<HTMLElement>('.settings-tabs, .settings-block[data-auth]')) block.hidden = !signedIn;
   showSettingsTab(signedIn ? tab || settingsTab : 'general', false, !tab);
-  formStatus('voice-status', ''); formStatus('instructions-status', ''); formStatus('key-status', ''); formStatus('gemini-key-status', '');
+  formStatus('voice-status', ''); formStatus('instructions-status', ''); formStatus('key-status', ''); formStatus('gemini-key-status', ''); formStatus('agent-status', '');
   $('tour-restart').disabled = localCall();
   $('settings').showModal();
-  if (signedIn) { void refreshBrowsers(); void loadVoiceSettings(); watchSettingsBusy(); }
+  if (signedIn) { void refreshBrowsers(); void loadVoiceSettings(); void loadAgentSettings(); watchSettingsBusy(); }
 }
 $('open-settings').onclick = () => openSettings();
 // Closing forgets a typed key that was not saved.
