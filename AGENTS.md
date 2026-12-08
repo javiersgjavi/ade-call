@@ -16,7 +16,7 @@ keep the code free of personal names, machines, domains and networks.
 - [docs/adapters.md](docs/adapters.md), [docs/t3.md](docs/t3.md), [docs/orca.md](docs/orca.md): ADE adapters.
 - [docs/access.md](docs/access.md): pairing, sessions, origin checks.
 - [docs/gemini.md](docs/gemini.md): the Gemini Live provider.
-- [docs/agent-mode.md](docs/agent-mode.md): one pinned T3 agent that the voice speaks as.
+- [docs/agent-mode.md](docs/agent-mode.md): one pinned agent (T3 or Orca) that the voice speaks as.
 - [CONTRIBUTING.md](CONTRIBUTING.md): setup, conventions, PR process.
 - [docs/testing.md](docs/testing.md): what the tests prove and what they do not.
 - [docs/evals.md](docs/evals.md): paid conversation evaluations of the voice model.
@@ -30,7 +30,8 @@ keep the code free of personal names, machines, domains and networks.
 | `src/voice/gemini.mts` | Gemini Live calls: provider WebSocket on the server, audio relayed to the page, the same tool dispatch and send rule ([docs/gemini.md](docs/gemini.md)). |
 | `src/direct/contract.mts`, `session.mts`, `prompt.mts`, `state.mts` | ADE-agnostic engine: DirectAde contract, send rule, instructions, short IDs. |
 | `src/direct/t3.mts`, `src/direct/orca.mts` | The DirectAde of each ADE. |
-| `src/direct/t3-agent.mts` | Agent mode: T3 pinned to one project, the voice speaks as its agent ([docs/agent-mode.md](docs/agent-mode.md)). |
+| `src/direct/agent.mts`, `t3-agent.mts`, `orca-agent.mts` | Agent mode: one pinned agent (a T3 conversation or an Orca workspace's agent) that the voice speaks as ([docs/agent-mode.md](docs/agent-mode.md)). |
+| `src/conversation/screen-watch.mts` | Notices for Orca agent mode, from the agent's terminal screen settling. |
 | `src/adapters/registry.mts` | Which ADEs exist and their capabilities. |
 | `src/adapters/t3/` | T3 CLI client, discovery, read cache, delivery coordinator and journal. |
 | `src/adapters/orca/` | Orca CLI client, terminal reads, sends and launches. |

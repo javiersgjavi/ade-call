@@ -147,5 +147,14 @@
         "effort": { "type": "string", "minLength": 1, "description": "Requested reasoning, optional; requires model" }
       }
     }
+  },
+  "_agent_orca": {
+    "agent_read": {
+      "description": "Reads the screen of the agent you speak for: its latest answer is near the bottom. In this call, rereading says when nothing changed.",
+      "parameters": {
+        "output": { "type": "boolean", "description": "Read the accumulated output instead of the screen, for an answer longer than the screen (false by default)" },
+        "lines": { "type": "integer", "minimum": 1, "maximum": "{{max}}", "description": "With output: how many recent lines (1-{{max}}; {{default}} by default)" }
+      }
+    }
   }
 }

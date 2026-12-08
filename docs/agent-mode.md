@@ -1,14 +1,13 @@
 # Agent mode
 
-In agent mode an installation is pinned to one T3 project and the voice speaks as
-that project's agent. It suits someone who always talks to the same assistant,
+In agent mode an installation is pinned to one agent, in T3 or in Orca, and the
+voice speaks as that agent. It suits someone who always talks to the same assistant,
 such as a personal agent whose identity, memory and rules live in its workspace
 (`AGENTS.md`, `IDENTITY.md` and similar files that T3 loads). The caller talks to
 "their assistant"; they never pick a project or a thread, and the voice never says
 it will consult anyone.
 
-The voice is only a bridge. Everything substantive comes from the agent's
-conversation in T3: what it knows, remembers and decides, and its tone. The voice
+The voice is only a bridge. Everything substantive comes from the agent itself: what it knows, remembers and decides, and its tone. The voice
 adds no reasoning or knowledge of its own.
 
 ## Turning it on
@@ -21,15 +20,42 @@ Add an `agent` object to `config.json` and restart the service:
 }
 ```
 
-| Field | Required | Meaning |
-| --- | --- | --- |
-| `projectId` | yes | Full ID of the T3 project, as in `t3 project list`. |
-| `threadId` | no | Full ID of an existing thread of that project to use as the conversation. Without it, the project's main voice thread is used, and the first request creates it. |
-| `name` | no | The name the voice speaks as. Defaults to the project's title. |
+For an agent in Orca:
 
-An invalid value stops startup with an error that names the field. Agent mode
-applies to T3 only; the Orca runtime, if available, is unchanged. Removing the
-field returns the installation to the usual messenger mode.
+```json
+{
+  "agent": { "ade": "orca", "projectId": "…", "worktreeId": "…", "provider": "claude", "name": "Ana" }
+}
+```
+
+| Field | ADE | Required | Meaning |
+| --- | --- | --- | --- |
+| `ade` | both | no | `"t3"` (the default) or `"orca"`. |
+| `projectId` | both | yes | Full ID of the project: `t3 project list`, or the repository ID of `orca-ide repo list --json`. |
+| `threadId` | T3 | no | Full ID of an existing thread of that project to use as the conversation. Without it, the project's main voice thread is used, and the first request creates it. |
+| `worktreeId` | Orca | yes | Full ID of the workspace where the agent works (`orca-ide worktree ps --json`). |
+| `provider` | Orca | no | The agent to start in that workspace (`claude`, `codex`…) when none is running. Without it, a request with no agent running sends nothing. |
+| `name` | both | no | The name the voice speaks as. Defaults to the project's name. |
+
+An invalid value stops startup with an error that names the field. Only the
+runtime of the chosen ADE changes; the other one, if available, keeps the usual
+messenger mode. Removing the field returns the installation to messenger mode.
+
+## Orca
+
+An Orca agent is a program in a terminal, so its conversation is the terminal of
+the agent running in the configured workspace: the one this installation last
+talked to while it is alive, else one of the configured `provider`, else any agent
+there. Shells and other workspaces are never used. With no agent running, the first
+request starts `provider` there with that request as its first message.
+
+`agent_read` reads the agent's current screen (or, if the model asks, its
+accumulated output). Orca does not say when an agent has finished, so a screen
+watch takes its place: after a send it polls the screen every few seconds, and when
+the screen has changed and then stays still for about nine seconds it tells the
+voice, with the screen's last lines, which then says the answer. This is a
+heuristic. An agent waiting on something slow can look still, and the voice can
+then read again; a screen that never changes after a send gives no notice.
 
 ## What changes
 
@@ -37,11 +63,11 @@ field returns the installation to the usual messenger mode.
 | --- | --- | --- |
 | Instructions | [system_prompt_voice.txt](../resources/system_prompt_voice.txt) | [system_prompt_agent.txt](../resources/system_prompt_agent.txt) |
 | Tools | Search, list, read, send, documents, release | `agent_read`, `agent_send`, `agent_release_uncertain`; none takes an ID |
-| Destination | Chosen by the model from the user's words | Always the one conversation |
+| Destination | Chosen by the model from the user's words | Always the one conversation (T3) or the workspace's agent (Orca) |
 | Before a send | The voice proposes it and waits for a yes | The user's request is sent in the same turn |
-| What the agent receives | [main](../resources/t3_delivery_prompt_main.txt) or [existing thread](../resources/t3_delivery_prompt_existing.txt) prompt | [agent prompt](../resources/t3_delivery_prompt_agent.txt): the reference line, one sentence saying the reply will be read aloud, and the user's words |
-| Start of a call | Catalog of projects and threads | The latest four messages of the conversation |
-| Notices | "The T3 agent has finished…" | Said in the agent's name, in first person |
+| What the agent receives | [main](../resources/t3_delivery_prompt_main.txt) or [existing thread](../resources/t3_delivery_prompt_existing.txt) prompt; in Orca, the message as written | T3: [agent prompt](../resources/t3_delivery_prompt_agent.txt), the reference line, one sentence saying the reply will be read aloud, and the user's words. Orca: [one line](../resources/orca_delivery_prompt_agent.txt) with the same sentence and the user's words |
+| Start of a call | Catalog of projects and threads | T3: the latest four messages of the conversation. Orca: the agent's screen |
+| Notices | T3: "The T3 agent has finished…"; Orca: none | Said in the agent's name, in first person; in Orca from the screen watch |
 
 ## Sending without a proposal
 
@@ -60,14 +86,15 @@ user to repeat instead.
 ## Corrections
 
 Anything sent can be corrected by saying so ("no, wait, forget that", "better make
-it Thursday"). The voice sends the correction at once as a new message. T3's CLI
-cannot interrupt a running turn: T3 either adds the message to the turn in progress
-or queues it as the next one, so the agent may finish its current step first. The
-voice says so if asked.
+it Thursday"). The voice sends the correction at once as a new message. Neither CLI
+can interrupt the agent: T3 either adds the message to the turn in progress or
+queues it as the next one, and in Orca it is typed into the agent's terminal, where
+the agent takes it as its next input. Either way the agent may finish its current
+step first. The voice says so if asked.
 
 ## Limits
 
-- The conversation is one T3 thread. If it is archived, sends fail until
+- In T3, the conversation is one thread. If it is archived, sends fail until
   `threadId` points to another thread (or is removed, so the main thread is used).
 - Without `threadId`, creating the main thread needs a model: the project's default
   model, or else the model of its most recent thread ([T3](t3.md#main-thread)).

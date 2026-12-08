@@ -17,10 +17,13 @@ import type { Duplex } from 'node:stream';
 import { CONFIG_FIELDS, INSTRUCTIONS_FIELD, MAX_INSTRUCTIONS, VOICE_FIELDS, readConfig, updateConfig, validateInstructions, validateKey, validateVoiceSettings, voiceOptions, type VoiceSettings } from './voice/settings.mjs';
 import { ProjectContext } from './conversation/context.mjs';
 import { ades, getAde } from './adapters/registry.mjs';
-import { agentConfig, t3AgentAde, type AgentConfig } from './direct/t3-agent.mjs';
+import { t3AgentAde } from './direct/t3-agent.mjs';
+import { orcaAgentAde, orcaScreenReader } from './direct/orca-agent.mjs';
+import { agentConfig, type AgentConfig } from './direct/agent.mjs';
+import { ScreenWatch } from './conversation/screen-watch.mjs';
 import { Discovery } from './adapters/discovery.mjs';
 import { BrowserAccess, REMEMBER_SECONDS } from './access/browsers.mjs';
-import { ThreadWatch } from './conversation/thread-watch.mjs';
+import { ThreadWatch, type ThreadNotice } from './conversation/thread-watch.mjs';
 import { redact } from './direct/text.mjs';
 
 const compiledRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -72,7 +75,7 @@ const geminiSettings = () => ({ model: realtimeSettings.model, voice: realtimeSe
 const providerKey = () => provider() === 'gemini' ? geminiKey() : openaiKey();
 // Voice exists only for an ADE with direct tools (src/direct). Each ADE has
 // one engine per provider; only the configured provider's starts calls.
-interface Runtime { adapter: Ade; backend: string; context: ProjectContext; discovery: Discovery; realtime: RealtimeCalls | null; gemini: GeminiCalls | null; watch: ThreadWatch | null }
+interface Runtime { adapter: Ade; backend: string; context: ProjectContext; discovery: Discovery; realtime: RealtimeCalls | null; gemini: GeminiCalls | null; watch: ThreadWatch | ScreenWatch | null }
 type Engine = RealtimeCalls | GeminiCalls;
 const engines = (r: Runtime) => [r.realtime, r.gemini].filter((e): e is Engine => !!e);
 const activeEngine = (r: Runtime): Engine | null => provider() === 'gemini' ? r.gemini : r.realtime;
@@ -93,11 +96,14 @@ for (const adapter of Object.values(ades)) {
   // their messages. Notices go to the call of the same conversation.
   const readThread = adapter.readThread;
   const runtime: Runtime = { adapter, backend, context, discovery, realtime: null, gemini: null, watch: null };
+  const deliver = (notice: ThreadNotice) => notice.conversationId !== store.conversation(backend).id || engines(runtime).some(e => e.threadNotice(notice));
+  // In agent mode on Orca, the agent's screen tells when it has answered.
+  const pinned = agent?.ade === adapter.id ? agent : undefined;
   runtime.watch = readThread && adapter.capabilities.readThreadMessages ? new ThreadWatch({
-    read: threadId => readThread(['thread', 'show', threadId, '--messages', '4'], { timeout: 8000 }) as Promise<T3Response>,
-    deliver: notice => notice.conversationId !== store.conversation(backend).id || engines(runtime).some(e => e.threadNotice(notice))
-  }) : null;
-  const ade = agent && adapter.id === 't3' ? t3AgentAde(agent) : adapter.direct?.({ snapshot: () => context.snapshot });
+    read: threadId => readThread(['thread', 'show', threadId, '--messages', '4'], { timeout: 8000 }) as Promise<T3Response>, deliver
+  }) : pinned?.ade === 'orca' ? new ScreenWatch({ read: orcaScreenReader(), deliver }) : null;
+  const snapshot = () => context.snapshot;
+  const ade = pinned ? (pinned.ade === 't3' ? t3AgentAde(pinned) : orcaAgentAde(pinned, { snapshot })) : adapter.direct?.({ snapshot });
   if (ade) {
     const delivered = (thread: { threadId: string; runId: string | null; link: string | null; project: string }, conversationId?: string) => runtime.watch?.add({ ...thread, conversationId });
     const read = (threadId: string) => runtime.watch?.markRead(threadId);

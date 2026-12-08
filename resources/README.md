@@ -20,7 +20,8 @@ after editing them. No rebuild is needed.
 | [error_messages.json](error_messages.json) | Errors the tools return to the model. | `src/adapters/**`, `src/direct/*.mts` |
 | [eval_judge.txt](eval_judge.txt) | Instructions and general rubric of the LLM judges of the [conversation evaluations](../docs/evals.md). | `src/eval/judge.mts` |
 | [eval_texts.json](eval_texts.json) | The other texts of the conversation evaluations: the history the voice gets in a scenario, and the frame of the judge's input (`{{id}}`, `{{description}}`, `{{history}}`, `{{world}}`, `{{criteria}}`, `{{log}}`, `{{list}}`), and the lines of the world and call log it reads (`world_*`, `log_*`). | `src/eval/judge.mts`, `src/eval/runner.mts` |
-| [t3_delivery_prompt_main.txt](t3_delivery_prompt_main.txt), [t3_delivery_prompt_existing.txt](t3_delivery_prompt_existing.txt), [t3_delivery_prompt_agent.txt](t3_delivery_prompt_agent.txt) | The message a T3 agent receives with an accepted send: to the project's main thread, to an existing thread, or in agent mode. | `src/adapters/t3/coordinator.mts` |
+| [t3_delivery_prompt_main.txt](t3_delivery_prompt_main.txt), [t3_delivery_prompt_existing.txt](t3_delivery_prompt_existing.txt), [t3_delivery_prompt_agent.txt](t3_delivery_prompt_agent.txt) | The message a T3 agent receives with an accepted send: to the project's main thread, to an existing thread, or in agent mode. |
+| [orca_delivery_prompt_agent.txt](orca_delivery_prompt_agent.txt) | The line typed into an Orca agent's terminal in agent mode: one sentence saying the reply is read aloud, then `{{message}}`. | `src/direct/orca-agent.mts` | `src/adapters/t3/coordinator.mts` |
 
 ## Instruction placeholders
 
@@ -35,7 +36,7 @@ when the call opens.
 
 Each key in `tools.json` is the tool name the model sees, except `read_document`,
 which serves both `t3_read_document` and `orca_read_document`, and `_orca_adapter`,
-which holds Orca adapter operations the voice does not see directly. A parameter is
+which holds Orca adapter operations the voice does not see directly, and `_agent_orca`, which holds the Orca version of `agent_read` for agent mode. A parameter is
 a JSON Schema fragment plus three fields of its own: `required`, `description` and an
 optional `example`. `toolSchema` in `src/resources.mts` turns that into the schema
 the model receives, appending the example to the description:

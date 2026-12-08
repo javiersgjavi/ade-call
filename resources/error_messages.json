@@ -85,5 +85,10 @@
   "agent.unknown_project": "The agent's project is not in T3 (removed, or the agent mode setting names another installation). Nothing was sent. Tell the user it cannot reach you right now; the owner must fix the setting.",
   "agent.journal_unavailable": "The conversation could not be located: ADE Call's journal is not available. Nothing was read.",
   "agent.no_conversation": "There is no conversation yet: nothing has been said to the agent from a call. The first message starts it.",
-  "agent.catalog_unavailable": "The conversation could not be read when the call started; read it with agent_read when needed."
+  "agent.catalog_unavailable": "The conversation could not be read when the call started; read it with agent_read when needed.",
+  "agent.orca_no_agent": "No agent is running in the agent's Orca workspace, and agent mode has no provider set to start one. Nothing was sent. Tell the user you cannot be reached right now; the owner must start the agent in Orca or set a provider.",
+  "agent.orca_idle_start": "No agent is running right now; the next message starts one, which takes a few seconds.",
+  "agent.orca_idle_none": "No agent is running right now, and none can be started from the call.",
+  "agent.orca_sent": "DELIVERED: the agent has the message. Delivered does not mean done; a notice brings its answer when its screen settles.",
+  "agent.orca_started": "DELIVERED: a new agent was started with the message; it takes a few seconds to begin. Delivered does not mean done; a notice brings its answer when its screen settles."
 }

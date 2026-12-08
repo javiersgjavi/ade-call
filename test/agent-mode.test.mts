@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import type { Message, T3Response } from '../src/shared/contracts.mjs';
 import { T3Coordinator } from '../src/adapters/t3/coordinator.mjs';
 import { T3ReadCache } from '../src/adapters/t3/read-cache.mjs';
-import { agentConfig, t3AgentAde } from '../src/direct/t3-agent.mjs';
+import { t3AgentAde } from '../src/direct/t3-agent.mjs';
+import { agentConfig } from '../src/direct/agent.mjs';
 import { DirectSession } from '../src/direct/session.mjs';
 import { directInstructions } from '../src/direct/prompt.mjs';
 import { noticeText } from '../src/conversation/thread-watch.mjs';
@@ -44,14 +45,19 @@ const sends = (calls: string[][]) => calls.filter(a => a[1] === 'send' || a[1] =
 test('agent mode config: absent is off, a valid one is trimmed, anything else names the problem', () => {
   assert.equal(agentConfig(undefined), undefined);
   assert.equal(agentConfig(null), undefined);
-  assert.deepEqual(agentConfig({ projectId: ` ${PROJECT} `, name: ' Ana ' }), { projectId: PROJECT, name: 'Ana' });
-  assert.deepEqual(agentConfig({ projectId: PROJECT, threadId: 't-1' }), { projectId: PROJECT, threadId: 't-1' });
+  assert.deepEqual(agentConfig({ projectId: ` ${PROJECT} `, name: ' Ana ' }), { ade: 't3', projectId: PROJECT, name: 'Ana' });
+  assert.deepEqual(agentConfig({ projectId: PROJECT, threadId: 't-1' }), { ade: 't3', projectId: PROJECT, threadId: 't-1' });
   assert.throws(() => agentConfig('x'), /object/);
   assert.throws(() => agentConfig({}), /projectId/);
   assert.throws(() => agentConfig({ projectId: '-rf' }), /projectId/);
   assert.throws(() => agentConfig({ projectId: PROJECT, threadId: 'a b' }), /threadId/);
   assert.throws(() => agentConfig({ projectId: PROJECT, name: 'a\nb' }), /name/);
-  assert.throws(() => agentConfig({ projectId: PROJECT, project: 'x' }), /unknown field "project"/);
+  assert.throws(() => agentConfig({ projectId: PROJECT, project: 'x' }), /unknown field "project" for t3/);
+  assert.deepEqual(agentConfig({ ade: 'orca', projectId: PROJECT, worktreeId: 'w-1', provider: 'claude' }), { ade: 'orca', projectId: PROJECT, worktreeId: 'w-1', provider: 'claude' });
+  assert.throws(() => agentConfig({ ade: 'orca', projectId: PROJECT }), /worktreeId/);
+  assert.throws(() => agentConfig({ ade: 'orca', projectId: PROJECT, worktreeId: 'w', provider: 'Claude Code' }), /provider/);
+  assert.throws(() => agentConfig({ ade: 'orca', projectId: PROJECT, worktreeId: 'w', threadId: 't' }), /unknown field "threadId" for orca/);
+  assert.throws(() => agentConfig({ ade: 'zed', projectId: PROJECT }), /ade must be/);
 });
 
 test('agent mode offers only its own tools, and the model never names a destination', () => {

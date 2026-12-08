@@ -2,12 +2,13 @@ import type { DirectAde, DirectTool } from './contract.mjs';
 import type { DirectOptions } from '../adapters/registry.mjs';
 import type { T3Coordinator } from '../adapters/t3/coordinator.mjs';
 import { NotDispatchedError } from './contract.mjs';
-import { t3, t3Projects, cliId } from '../adapters/t3/client.mjs';
+import { t3, t3Projects } from '../adapters/t3/client.mjs';
 import { formatReceipt } from '../adapters/t3/format.mjs';
 import { REQUEST_ID } from '../adapters/t3/tools.mjs';
 import { T3ReadCache } from '../adapters/t3/read-cache.mjs';
 import { READ_DEFAULT, T3_PROMPT, journalOf, journalVerify, readThreadTool, shortenError, type ToolOptions } from './t3.mjs';
 import { errorText, toolSchema } from '../resources.mjs';
+import type { AgentConfig } from './agent.mjs';
 
 // Agent mode (docs/agent-mode.md): the voice is pinned to one T3 project and
 // speaks as its agent. Every request goes to one conversation, the thread the
@@ -15,22 +16,6 @@ import { errorText, toolSchema } from '../resources.mjs';
 // send), with the agent delivery prompt. No catalog, search or other project:
 // the model never chooses a destination, so it never passes an ID. Sends keep
 // the coordinator's journal, deduplication and uncertain-delivery rules.
-
-export interface AgentConfig { projectId: string; threadId?: string; name?: string }
-
-// The agent settings of config.json ("agent"), or an error that names the
-// problem. Absent or null: no agent mode.
-export function agentConfig(value: unknown): AgentConfig | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('must be an object with projectId, and optionally threadId and name.');
-  const { projectId, threadId, name, ...rest } = value as Record<string, unknown>;
-  const unknown = Object.keys(rest);
-  if (unknown.length) throw new Error(`unknown field ${unknown.map(k => JSON.stringify(k)).join(', ')}; expected projectId, threadId and name.`);
-  if (typeof projectId !== 'string' || !cliId(projectId.trim())) throw new Error('projectId must be the full ID of a T3 project.');
-  if (threadId !== undefined && threadId !== null && (typeof threadId !== 'string' || !cliId(threadId.trim()))) throw new Error('threadId must be the full ID of a T3 thread.');
-  if (name !== undefined && name !== null && (typeof name !== 'string' || !name.trim() || name.trim().length > 60 || /[\p{Cc}]/u.test(name))) throw new Error('name must be a short single-line text (up to 60 characters).');
-  return { projectId: projectId.trim(), ...(typeof threadId === 'string' ? { threadId: threadId.trim() } : {}), ...(typeof name === 'string' ? { name: name.trim() } : {}) };
-}
 
 type AgentToolOptions = ToolOptions & { projects?: () => { id: string; name: string }[] };
 

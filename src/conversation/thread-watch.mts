@@ -11,6 +11,8 @@ export interface ThreadNotice {
   link?: string | null; text?: string; minutes?: number;
   // Already read with a tool after it ended: context only, not to be spoken.
   quiet?: boolean;
+  // text is the agent's terminal screen, not its answer alone (ScreenWatch).
+  screen?: boolean;
 }
 // before: runs and latest run of the thread just before a delivery without
 // runId (queued). Only a later run is followed. Without it, the first poll is
@@ -150,7 +152,8 @@ export function noticeHeader(n: ThreadNotice, persona?: { name: string }) {
 // The whole notice as the voice engines give it to the model.
 export function noticeText(n: ThreadNotice, persona?: { name: string }) {
   const body = noticeBody(n, n.kind === 'progress' ? 400 : 2000);
-  return noticeHeader(n, persona) + (body ? `\n${persona ? voiceNoteText('agentAnswer', { name: clip(persona.name, 60), body }) : voiceNoteText('agentMessage', { body })}` : '');
+  const name = persona ? clip(persona.name, 60) : '';
+  return noticeHeader(n, persona) + (body ? `\n${persona ? voiceNoteText(n.screen ? 'agentScreen' : 'agentAnswer', { name, body }) : voiceNoteText('agentMessage', { body })}` : '');
 }
 export function noticeBody(n: ThreadNotice, maxBytes: number) {
   if (n.quiet || n.kind === 'working') return '';
