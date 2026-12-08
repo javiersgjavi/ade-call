@@ -143,12 +143,23 @@ function saveVoice(res: http.ServerResponse, changes: Record<string, unknown>, a
   }
   return json(res, 200, voiceState());
 }
+// What agent mode can choose from in an ADE: its quick local index where it
+// has one (T3's projection, read only), else its listing. Never the full
+// discovery, which reads every thread through the CLI.
+async function agentSource(r: Runtime) {
+  const { promptCatalog, promptThreads } = r.adapter;
+  if (!promptCatalog) return r.adapter.overview();
+  const projects = promptCatalog();
+  let threads: ReturnType<NonNullable<typeof promptThreads>> = [];
+  try { threads = promptThreads?.(projects.map(p => p.id)) || []; } catch { /* Projects alone still let the owner choose. */ }
+  return { projects, threads };
+}
 // The name the voice speaks as in agent mode, as the pinned ADE resolves it.
 function agentName() { return agent ? runtimes.get(agent.ade)?.realtime?.ade.persona?.name || null : null; }
 async function agentState() {
   const options: Record<string, unknown> = {};
   await Promise.all([...runtimes.values()].filter(r => r.realtime).map(async r => {
-    try { options[r.backend] = agentChoices(r.backend as AgentConfig['ade'], await r.discovery.read()); }
+    try { options[r.backend] = agentChoices(r.backend as AgentConfig['ade'], await agentSource(r)); }
     catch { options[r.backend] = { projects: [], error: true }; }
   }));
   return { agent: agent || null, name: agentName(), options, busy: voiceBusy() };
@@ -354,7 +365,7 @@ const server = http.createServer(async (req, res) => {
         const target = runtimes.get(next.ade);
         if (!target?.realtime) return json(res, 400, { error: 'That ADE has no voice here.' });
         let choices;
-        try { choices = agentChoices(next.ade, await target.discovery.read()); } catch { return json(res, 503, { error: 'The ADE could not be read; nothing was changed.' }); }
+        try { choices = agentChoices(next.ade, await agentSource(target)); } catch { return json(res, 503, { error: 'The ADE could not be read; nothing was changed.' }); }
         const problem = agentChoiceError(next, choices);
         if (problem) return json(res, 400, { error: problem });
       }
