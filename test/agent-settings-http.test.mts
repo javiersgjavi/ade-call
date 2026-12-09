@@ -44,7 +44,7 @@ test('agent mode settings: authenticated, checked against the ADE, saved, applie
   };
   const post = (data: unknown, headers: Record<string, string> = bearer) => call('/api/settings/agent', { method: 'POST', headers, body: JSON.stringify(data) });
   const config = () => JSON.parse(readFileSync(configPath, 'utf8'));
-  const status = async () => (await call('/api/status', { headers: bearer })).body;
+  const status = async (backend = 't3') => (await call(`/api/status?backend=${backend}`, { headers: bearer })).body;
 
   // Authentication and origin, as for every other API route.
   assert.equal((await call('/api/settings/agent')).status, 401);
@@ -58,6 +58,9 @@ test('agent mode settings: authenticated, checked against the ADE, saved, applie
   assert.deepEqual(initial.body.options.t3.projects.map((p: { id: string; name: string }) => [p.id, p.name]), [['test-project', 'Proyecto T3']]);
   assert.deepEqual(initial.body.options.orca.projects[0].workspaces, [{ id: 'orca-project::/demo-orca', name: 'main' }]);
   assert.equal((await status()).agent, null);
+  assert.deepEqual((await status()).ades.map((a: { id: string }) => a.id), ['t3', 'orca']);
+  const missing = await call('/api/status?backend=agent', { headers: bearer });
+  assert.deepEqual([missing.status, missing.body.reason], [404, 'no_agent']);
 
   // Invalid or unknown choices change nothing.
   assert.equal((await post({ agent: { projectId: '-rf' } })).status, 400);
@@ -73,22 +76,33 @@ test('agent mode settings: authenticated, checked against the ADE, saved, applie
   assert.equal(saved.body.name, 'Ana');
   assert.deepEqual(config(), { otherTool: 'kept', agent: { ade: 't3', projectId: 'test-project', name: 'Ana' } });
   assert.deepEqual((await status()).agent, { ade: 't3', name: 'Ana' });
+  // The agent joins the switch by its name, with its ADE's palette; the ADEs stay.
+  assert.deepEqual((await status()).ades.map((a: { id: string; name: string; theme: string; agent?: boolean }) => [a.id, a.name, a.theme, !!a.agent]),
+    [['t3', 'T3', 't3', false], ['orca', 'Orca', 'orca', false], ['agent', 'Ana', 't3', true]]);
+  const own = await status('agent');
+  assert.equal(own.backend, 'agent');
+  // A new name keeps the agent's conversation; another agent starts its own.
+  assert.equal((await post({ agent: { ade: 't3', projectId: 'test-project', name: 'Bea' } })).status, 200);
+  assert.equal((await status('agent')).conversation.id, own.conversation.id);
 
   // An Orca agent replaces it; its name defaults to the project's.
   const orca = await post({ agent: { ade: 'orca', projectId: 'orca-project', worktreeId: 'orca-project::/demo-orca', provider: 'claude' } });
   assert.equal(orca.status, 200, JSON.stringify(orca.body));
   assert.equal((await status()).agent.ade, 'orca');
+  assert.notEqual((await status('agent')).conversation.id, own.conversation.id);
+  assert.equal((await status()).ades.at(-1).name, 'Orca project', 'the project name by default');
 
   // It survives a restart.
   await stop(); await start();
   assert.equal((await status()).agent.ade, 'orca');
 
-  // Off: the setting is removed and the voice reaches every project again.
-  const off = await post({ agent: null });
+  // Off, even from a page that is on the agent: it leaves the switch.
+  const off = await call('/api/settings/agent?backend=agent', { method: 'POST', headers: bearer, body: JSON.stringify({ agent: null }) });
   assert.equal(off.status, 200);
   assert.equal(off.body.agent, null);
   assert.deepEqual(config(), { otherTool: 'kept' });
   assert.equal((await status()).agent, null);
+  assert.equal((await call('/api/status?backend=agent', { headers: bearer })).status, 404);
 
   // A hand-written invalid value stops startup with an error that names it.
   await stop();

@@ -1,7 +1,9 @@
 # Agent mode
 
-In agent mode an installation is pinned to one agent, in T3 or in Orca, and the
-voice speaks as that agent. It suits someone who always talks to the same assistant,
+In agent mode an installation adds one agent, in T3 or in Orca, to the switch at
+the top of the page, next to the ADEs and under the name it speaks as. Calling it,
+the voice speaks as that agent; calling an ADE, it is the usual messenger that
+reaches every project. It suits someone who always talks to the same assistant,
 such as a personal agent whose identity, memory and rules live in its workspace
 (`AGENTS.md`, `IDENTITY.md` and similar files that T3 loads). The caller talks to
 "their assistant"; they never pick a project or a thread, and the voice never says
@@ -17,8 +19,14 @@ the conversation (T3) or the workspace and, optionally, the agent to start when
 none is running (Orca). You can also set the name the voice speaks as. Then save.
 Everything is chosen by name from what the ADE has now. It applies from the next
 call, without a restart, and cannot be changed while a call is active or
-connecting. Choosing "Off" returns to messenger mode. While agent mode is on, the
-call screen shows "Agent: <name>".
+connecting. The agent then appears in the switch at the top, with the first letter
+of its name and its ADE's colors, and its call screen shows "Agent: <name>".
+Choosing "None" removes it from the switch; a page that was on it returns to the
+first ADE.
+
+The agent has its own conversation (history, calls and notices), separate from the
+ADE's. Renaming it keeps that conversation; choosing another project, thread,
+workspace or ADE starts a new one.
 
 The same setting is the `agent` object of `config.json`; written by hand, it
 needs a restart:
@@ -48,8 +56,8 @@ For an agent in Orca:
 
 An invalid value stops startup with an error that names the field. The page also
 checks that the project (and, for Orca, the workspace) exists in the ADE before
-saving. Only the runtime of the chosen ADE changes; the other one, if available, keeps the usual
-messenger mode. Removing the field returns the installation to messenger mode.
+saving. The ADEs always keep the usual messenger mode; the agent is one more entry
+(`backend=agent` in the API). Removing the field removes it.
 
 ## Orca
 

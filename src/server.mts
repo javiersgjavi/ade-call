@@ -75,7 +75,7 @@ const geminiSettings = () => ({ model: realtimeSettings.model, voice: realtimeSe
 const providerKey = () => provider() === 'gemini' ? geminiKey() : openaiKey();
 // Voice exists only for an ADE with direct tools (src/direct). Each ADE has
 // one engine per provider; only the configured provider's starts calls.
-interface Runtime { adapter: Ade; backend: string; context: ProjectContext; discovery: Discovery; realtime: RealtimeCalls | null; gemini: GeminiCalls | null; watch: ThreadWatch | ScreenWatch | null; pin: (agent: AgentConfig | undefined) => void }
+interface Runtime { adapter: Ade; backend: string; context: ProjectContext; discovery: Discovery; realtime: RealtimeCalls | null; gemini: GeminiCalls | null; watch: ThreadWatch | ScreenWatch | null }
 type Engine = RealtimeCalls | GeminiCalls;
 const engines = (r: Runtime) => [r.realtime, r.gemini].filter((e): e is Engine => !!e);
 const activeEngine = (r: Runtime): Engine | null => provider() === 'gemini' ? r.gemini : r.realtime;
@@ -83,43 +83,65 @@ const activeEngine = (r: Runtime): Engine | null => provider() === 'gemini' ? r.
 const callEngine = (r: Runtime, id: string) => engines(r).find(e => e.sessions.has(id));
 const inCall = (r: Runtime) => engines(r).some(e => e.sessions.size > 0);
 const runtimes = new Map<string, Runtime>();
-for (const adapter of Object.values(ades)) {
-  const backend = adapter.id;
+// Agent mode adds one more entry to the ADE switch, next to the ADEs: the
+// pinned agent, with its own conversation, calls and notices. The ADEs keep
+// their messenger voice, so the owner can call either at any time.
+const AGENT = 'agent';
+// The pinned project's id and name, as Settings or the first read found them.
+let agentProject: { id: string; name: string } | undefined;
+function createRuntime(adapter: Ade, backend: string, pinned?: AgentConfig): Runtime {
   const adeState = adapter.statePath(state);
   const previousCall = store.meta<CallHistory>(`call:${backend}`);
   if (previousCall && !previousCall.endedAt) store.callEnded(backend, previousCall.id, 'Service restarted');
   const scopedPublish = (type: string, data: Publication) => publish(type, { ...data, backend, conversationId: data.conversationId || store.conversation(backend).id });
-  const discovery = new Discovery(adapter);
+  // The agent reads its ADE through the ADE's own discovery.
+  const discovery = (pinned && runtimes.get(adapter.id)?.discovery) || new Discovery(adapter);
   const context = new ProjectContext({ state: adeState, store, publish: scopedPublish, backend,
     capabilities: adapter.capabilities, readCatalog: adapter.promptCatalog, readCatalogThreads: adapter.promptThreads, readOverview: () => discovery.read(), readThread: adapter.readThread });
+  const runtime: Runtime = { adapter, backend, context, discovery, realtime: null, gemini: null, watch: null };
   // Follows threads that accepted a delivery, only where the ADE can read
-  // their messages. Notices go to the call of the same conversation.
-  const readThread = adapter.readThread;
-  const runtime: Runtime = { adapter, backend, context, discovery, realtime: null, gemini: null, watch: null, pin: () => {} };
+  // their messages; for an Orca agent, its screen tells when it has answered.
+  // Notices go to the call of the same conversation.
   const deliver = (notice: ThreadNotice) => notice.conversationId !== store.conversation(backend).id || engines(runtime).some(e => e.threadNotice(notice));
-  const threadWatch = readThread && adapter.capabilities.readThreadMessages ? new ThreadWatch({
+  const readThread = adapter.readThread;
+  runtime.watch = readThread && adapter.capabilities.readThreadMessages ? new ThreadWatch({
     read: threadId => readThread(['thread', 'show', threadId, '--messages', '4'], { timeout: 8000 }) as Promise<T3Response>, deliver
-  }) : null;
-  const snapshot = () => context.snapshot;
-  // The direct tools of this ADE, in agent mode when the agent lives here.
-  // Called at startup and when Settings changes the mode (never during a call).
-  const build = (pinned: AgentConfig | undefined) => {
-    // In agent mode on Orca, the agent's screen tells when it has answered.
-    runtime.watch = threadWatch || (pinned?.ade === 'orca' ? new ScreenWatch({ read: orcaScreenReader(), deliver }) : null);
-    return pinned ? (pinned.ade === 't3' ? t3AgentAde(pinned) : orcaAgentAde(pinned, { snapshot })) : adapter.direct?.({ snapshot });
-  };
-  const own = (config: AgentConfig | undefined) => config?.ade === adapter.id ? config : undefined;
-  const ade = build(own(agent));
+  }) : pinned?.ade === 'orca' ? new ScreenWatch({ read: orcaScreenReader(), deliver }) : null;
+  // The agent's project name is known from Settings before any ADE read.
+  const snapshot = () => pinned && agentProject ? { ...context.snapshot, projects: [...context.snapshot.projects, { ...agentProject, path: '', documents: [], activeTerminals: 0 }] } : context.snapshot;
+  const ade = pinned ? (pinned.ade === 't3' ? t3AgentAde(pinned) : orcaAgentAde(pinned, { snapshot })) : adapter.direct?.({ snapshot });
   if (ade) {
-    runtime.pin = next => { const built = build(own(next))!; for (const engine of engines(runtime)) engine.configure({ ade: built }); };
     const delivered = (thread: { threadId: string; runId: string | null; link: string | null; project: string }, conversationId?: string) => runtime.watch?.add({ ...thread, conversationId });
     const read = (threadId: string) => runtime.watch?.markRead(threadId);
     runtime.realtime = new RealtimeCalls({ key: openaiKey(), ade, context, publish: scopedPublish, store, settings: realtimeSettings, instructions: customInstructions, delivered, read });
     runtime.gemini = new GeminiCalls({ key: geminiKey(), ade, context, publish: scopedPublish, store, settings: geminiSettings(), instructions: customInstructions, delivered, read });
   }
-  runtimes.set(backend, runtime);
+  return runtime;
+}
+for (const adapter of Object.values(ades)) runtimes.set(adapter.id, createRuntime(adapter, adapter.id));
+// Replaces the agent entry; the callers have checked that no call is active.
+function setAgent(next: AgentConfig | undefined) {
+  const previous = runtimes.get(AGENT);
+  for (const engine of previous ? engines(previous) : []) engine.shutdown();
+  runtimes.delete(AGENT);
+  if (next) runtimes.set(AGENT, createRuntime(getAde(next.ade), AGENT, next));
+}
+setAgent(agent);
+// The name an unnamed agent speaks as and shows in the switch: its project's,
+// read once in the background (a slow ADE never delays the start).
+if (agent && !agent.name) {
+  const pinned = agent, source = runtimes.get(pinned.ade);
+  if (source) void agentSource(source).then(found => {
+    const project = agentChoices(pinned.ade, found).projects.find(p => p.id === pinned.projectId);
+    if (project && agent === pinned) agentProject = { id: project.id, name: project.name };
+  }).catch(() => { /* The persona falls back to the context's projects. */ });
 }
 function runtime(id: string) {
+  if (id === AGENT) {
+    const pinned = runtimes.get(AGENT);
+    if (!pinned) throw Object.assign(new StatusError(404, 'No agent is set up. Choose one in Settings → Voice.'), { reason: 'no_agent' });
+    return pinned;
+  }
   let adapter;
   try { adapter = getAde(id); } catch (error) { throw new StatusError(400, errorMessage(error)); }
   return runtimes.get(adapter.id)!;
@@ -155,10 +177,10 @@ async function agentSource(r: Runtime) {
   return { projects, threads };
 }
 // The name the voice speaks as in agent mode, as the pinned ADE resolves it.
-function agentName() { return agent ? runtimes.get(agent.ade)?.realtime?.ade.persona?.name || null : null; }
+function agentName() { return runtimes.get(AGENT)?.realtime?.ade.persona?.name || null; }
 async function agentState() {
   const options: Record<string, unknown> = {};
-  await Promise.all([...runtimes.values()].filter(r => r.realtime).map(async r => {
+  await Promise.all([...runtimes.values()].filter(r => r.realtime && r.backend !== AGENT).map(async r => {
     try { options[r.backend] = agentChoices(r.backend as AgentConfig['ade'], await agentSource(r)); }
     catch { options[r.backend] = { projects: [], error: true }; }
   }));
@@ -234,9 +256,9 @@ function browserCookie(token: string, seconds = REMEMBER_SECONDS) {
 function sweepAccess() {
   for (const [stream, owner] of accessStreams) if (!browserAccess.active(owner.deviceId)) { owner.end(); accessStreams.delete(stream); }
   for (const [id, owner] of liveOwners) {
-    const engine = callEngine(runtime(owner.backend), id);
+    const holder = runtimes.get(owner.backend), engine = holder && callEngine(holder, id);
     if (owner.deviceId !== ADMINISTRATOR && !browserAccess.active(owner.deviceId)) engine?.close(id);
-    if (!callEngine(runtime(owner.backend), id)) liveOwners.delete(id);
+    if (!holder || !callEngine(holder, id)) liveOwners.delete(id);
   }
 }
 const accessTimer = setInterval(sweepAccess, 1000).unref();
@@ -303,36 +325,6 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie', browserCookie('', 0)); sweepAccess();
       return json(res, 200, { ok: true });
     }
-    const requestDevice = browserDevice(req);
-    const current = runtime(url.searchParams.get('backend') || 't3');
-    const { adapter, backend, context, discovery } = current;
-    // The engine of the next call, and the one that holds the call a request names.
-    const voice = activeEngine(current);
-    const of = (data: Record<string, unknown>) => callEngine(current, callId(data));
-    if (req.method === 'GET' && url.pathname === '/api/recordings') {
-      return json(res, 200, { recordings: await recordings.list(backend, requestDevice?.id || 'administrator') });
-    }
-    if (req.method === 'POST' && url.pathname === '/api/recordings/part') {
-      const data = await body(req, 13 * 1024 * 1024);
-      try { return json(res, 200, await recordings.save(data, backend, store.conversation(backend).id, requestDevice?.id || 'administrator')); }
-      catch { return json(res, 400, { error: 'The diagnostic could not be saved: check identity, fragment order, limits and server space.' }); }
-    }
-    if (req.method === 'GET' && url.pathname === '/api/status') {
-      const device = browserDevice(req);
-      if (device) { browserAccess.remember(device.id); res.setHeader('Set-Cookie', browserCookie(browserToken(req)!)); }
-      const status = discovery.status();
-      return json(res, 200, { eventCursor: store.db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM events').get()!.id, backend,
-        ades: Object.values(ades).map(({ id, name, theme, capabilities, limitation, direct }) => ({ id, name, theme, capabilities, limitation, direct: !!direct })),
-        availability: status, limitation: adapter.limitation, conversation: store.conversation(backend), lastCall: store.meta<CallHistory>(`call:${backend}`),
-        voiceReady: !!(providerKey() && voice), runtime: status?.state || 'unreachable',
-        voiceModel: { provider: provider(), model: realtimeSettings.model, reasoning: realtimeSettings.reasoning, eagerness: realtimeSettings.eagerness, noiseReduction: realtimeSettings.noiseReduction,
-          voice: provider() === 'gemini' ? realtimeSettings.geminiVoice : realtimeSettings.voice },
-        voiceActive: engines(current).flatMap(e => [...e.sessions.keys()]),
-        agent: agent ? { ade: agent.ade, name: agentName() } : null,
-        // Any ADE: a call active or connecting, or a tool still running. The
-        // installer reads it before restarting the service (scripts/service-busy.mts).
-        serviceBusy: voiceBusy() || toolsRunning() });
-    }
     // Server-wide voice settings, custom instructions and OpenAI key (Settings). Changes are refused
     // during a call or while one connects: the call keeps what it started with.
     if (req.method === 'GET' && url.pathname === '/api/settings/voice') return json(res, 200, voiceState());
@@ -359,7 +351,7 @@ const server = http.createServer(async (req, res) => {
       const data = await body(req, 4096);
       if (!Object.hasOwn(data, 'agent') || Object.keys(data).length !== 1) return json(res, 400, { error: 'Send only the agent field.' });
       if (voiceBusy()) return json(res, 409, { error: 'End the call before changing the agent mode.' });
-      let next: AgentConfig | undefined;
+      let next: AgentConfig | undefined, projectFound: typeof agentProject;
       try { next = agentConfig(data.agent); } catch (error) { return json(res, 400, { error: `agent: ${errorMessage(error)}` }); }
       if (next) {
         const target = runtimes.get(next.ade);
@@ -368,12 +360,25 @@ const server = http.createServer(async (req, res) => {
         try { choices = agentChoices(next.ade, await agentSource(target)); } catch { return json(res, 503, { error: 'The ADE could not be read; nothing was changed.' }); }
         const problem = agentChoiceError(next, choices);
         if (problem) return json(res, 400, { error: problem });
+        const project = choices.projects.find(p => p.id === next!.projectId);
+        projectFound = project && { id: project.id, name: project.name };
       }
       // Checked again: reading the ADE took time and a call may have started.
       if (voiceBusy()) return json(res, 409, { error: 'End the call before changing the agent mode.' });
       try { updateConfig(configPath, { agent: next }); } catch (error) { return json(res, 500, { error: errorMessage(error) }); }
-      agent = next;
-      for (const r of runtimes.values()) r.pin(agent);
+      // Another agent starts its own conversation; a new name alone keeps it.
+      const moved = JSON.stringify({ ...agent, name: undefined }) !== JSON.stringify({ ...next, name: undefined });
+      agent = next; agentProject = projectFound; setAgent(agent);
+// The name an unnamed agent speaks as and shows in the switch: its project's,
+// read once in the background (a slow ADE never delays the start).
+if (agent && !agent.name) {
+  const pinned = agent, source = runtimes.get(pinned.ade);
+  if (source) void agentSource(source).then(found => {
+    const project = agentChoices(pinned.ade, found).projects.find(p => p.id === pinned.projectId);
+    if (project && agent === pinned) agentProject = { id: project.id, name: project.name };
+  }).catch(() => { /* The persona falls back to the context's projects. */ });
+}
+      if (agent && moved) publish('conversation', { backend: AGENT, ...store.newConversation(AGENT) });
       return json(res, 200, await agentState());
     }
     if (req.method === 'POST' && url.pathname === '/api/settings/key') {
@@ -389,6 +394,37 @@ const server = http.createServer(async (req, res) => {
       if (data.key !== null) try { key = validateKey(data.key); } catch (error) { return json(res, 400, { error: errorMessage(error) }); }
       if (keyProvider === 'gemini') return saveVoice(res, { geminiKey: key }, () => { configGeminiKey = key; });
       return saveVoice(res, { openaiKey: key }, () => { configKey = key; });
+    }
+    const requestDevice = browserDevice(req);
+    const current = runtime(url.searchParams.get('backend') || 't3');
+    const { adapter, backend, context, discovery } = current;
+    // The engine of the next call, and the one that holds the call a request names.
+    const voice = activeEngine(current);
+    const of = (data: Record<string, unknown>) => callEngine(current, callId(data));
+    if (req.method === 'GET' && url.pathname === '/api/recordings') {
+      return json(res, 200, { recordings: await recordings.list(backend, requestDevice?.id || 'administrator') });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/recordings/part') {
+      const data = await body(req, 13 * 1024 * 1024);
+      try { return json(res, 200, await recordings.save(data, backend, store.conversation(backend).id, requestDevice?.id || 'administrator')); }
+      catch { return json(res, 400, { error: 'The diagnostic could not be saved: check identity, fragment order, limits and server space.' }); }
+    }
+    if (req.method === 'GET' && url.pathname === '/api/status') {
+      const device = browserDevice(req);
+      if (device) { browserAccess.remember(device.id); res.setHeader('Set-Cookie', browserCookie(browserToken(req)!)); }
+      const status = discovery.status();
+      return json(res, 200, { eventCursor: store.db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM events').get()!.id, backend,
+        ades: [...Object.values(ades).map(({ id, name, theme, capabilities, limitation, direct }) => ({ id, name, theme, capabilities, limitation, direct: !!direct })),
+          ...(agent ? [{ id: AGENT, name: agentName() || agent.ade, theme: getAde(agent.ade).theme, capabilities: getAde(agent.ade).capabilities, direct: true, agent: true }] : [])],
+        availability: status, limitation: adapter.limitation, conversation: store.conversation(backend), lastCall: store.meta<CallHistory>(`call:${backend}`),
+        voiceReady: !!(providerKey() && voice), runtime: status?.state || 'unreachable',
+        voiceModel: { provider: provider(), model: realtimeSettings.model, reasoning: realtimeSettings.reasoning, eagerness: realtimeSettings.eagerness, noiseReduction: realtimeSettings.noiseReduction,
+          voice: provider() === 'gemini' ? realtimeSettings.geminiVoice : realtimeSettings.voice },
+        voiceActive: engines(current).flatMap(e => [...e.sessions.keys()]),
+        agent: agent ? { ade: agent.ade, name: agentName() } : null,
+        // Any ADE: a call active or connecting, or a tool still running. The
+        // installer reads it before restarting the service (scripts/service-busy.mts).
+        serviceBusy: voiceBusy() || toolsRunning() });
     }
     // What the "Conversation" panel shows: transcript turns and voice tool runs
     // of the current conversation, up to the status cursor the page streams after.
@@ -464,7 +500,8 @@ const server = http.createServer(async (req, res) => {
     // server (503) carry their own status; anything else is an internal 500.
     // The message is redacted either way.
     const text = redact(String(errorMessage(error)));
-    if (!res.headersSent) json(res, error instanceof StatusError ? error.status : 500, { error: text }); else res.end();
+    const reason = (error as { reason?: unknown }).reason;
+    if (!res.headersSent) json(res, error instanceof StatusError ? error.status : 500, { error: text, ...(typeof reason === 'string' ? { reason } : {}) }); else res.end();
   }
 });
 // The audio socket of a relayed call (Gemini Live). The same authentication

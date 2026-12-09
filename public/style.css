@@ -185,6 +185,9 @@ svg { width: 1em; height: 1em; flex: none; }
   white-space: nowrap;
   transition: color 160ms var(--ease);
 }
+.ade-option { min-width: 0; }
+/* An agent's name is the owner's: a long one is cut, never widening the bar. */
+.ade-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ade-option:hover { color: var(--text); }
 .ade-option[aria-checked="true"] { color: var(--text); font-weight: 600; }
 .ade-option:focus-visible { outline-offset: 1px; border-radius: 999px; }

@@ -70,7 +70,9 @@ const $ = <K extends string>(id: K) => document.getElementById(id)! as K extends
 const adeSwitch = $('backend');
 const adeOptions = () => [...adeSwitch.querySelectorAll<HTMLElement>('[role="radio"]')];
 const storedAde = localStorage.getItem('ade');
-let backend = adeOptions().some(option => option.dataset.ade === storedAde) ? storedAde! : adeOptions()[0].dataset.ade!;
+// The agent entry (agent mode) only exists once the server lists it; until then it is kept.
+const AGENT = 'agent';
+let backend = storedAde === AGENT || adeOptions().some(option => option.dataset.ade === storedAde) ? storedAde! : adeOptions()[0].dataset.ade!;
 let viewGeneration = 0; let adeCapabilities: Capabilities = {}; let paletteTimer: ReturnType<typeof setTimeout>;
 let conversationId: string;
 let liveHealth: LiveHealth | null = null;
@@ -128,18 +130,23 @@ function adeLabel(id: string) { return adeOptions().find(option => option.datase
 // The switch is built from the server's ADE list; the sliding thumb follows the checked index.
 function markAde() {
   const options = adeOptions(), index = Math.max(0, options.findIndex(option => option.dataset.ade === backend));
+  const current = options.find(option => option.dataset.ade === backend);
+  document.documentElement.dataset.ade = current?.dataset.theme || backend;
   options.forEach((option, i) => { option.setAttribute('aria-checked', String(i === index)); option.tabIndex = i === index ? 0 : -1; });
   adeSwitch.style.setProperty('--ade-count', String(options.length)); adeSwitch.style.setProperty('--ade-index', String(index));
 }
-function adeOption(ade: { id: string; name: string }) {
-  const option = el('button', 'ade-option'); option.type = 'button'; option.setAttribute('role', 'radio'); option.dataset.ade = ade.id;
+function adeOption(ade: { id: string; name: string; theme?: string; agent?: boolean }) {
+  const option = el('button', ade.agent ? 'ade-option ade-agent' : 'ade-option'); option.type = 'button'; option.setAttribute('role', 'radio'); option.dataset.ade = ade.id;
+  if (ade.theme) option.dataset.theme = ade.theme;
+  if (ade.agent) option.title = ade.name;
   const logo = el('span', 'ade-logo'); logo.setAttribute('aria-hidden', 'true');
-  if (document.getElementById(`i-logo-${ade.id}`)) logo.append(icon(`logo-${ade.id}`)); else logo.textContent = ade.name.slice(0, 1);
+  if (!ade.agent && document.getElementById(`i-logo-${ade.id}`)) logo.append(icon(`logo-${ade.id}`)); else logo.textContent = Array.from(ade.name)[0]?.toUpperCase() || '';
   option.append(logo, el('span', 'ade-name', ade.name)); return option;
 }
-function renderAdes(list: { id: string; name: string }[]) {
+function renderAdes(list: { id: string; name: string; theme?: string; agent?: boolean }[]) {
+  // The agent entry is redrawn: its name and ADE can change in Settings.
   const known = new Map(adeOptions().map(option => [option.dataset.ade, option]));
-  adeSwitch.replaceChildren(...list.map(ade => known.get(ade.id) || adeOption(ade))); markAde();
+  adeSwitch.replaceChildren(...list.map(ade => (!ade.agent && known.get(ade.id)) || adeOption(ade))); markAde();
 }
 // Palette and thumb only animate during an explicit switch, never on first paint.
 function applyAde(animate: boolean) {
@@ -148,7 +155,7 @@ function applyAde(animate: boolean) {
   if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     root.classList.add('ade-shift'); paletteTimer = setTimeout(() => root.classList.remove('ade-shift'), 700);
   } else root.classList.remove('ade-shift');
-  root.dataset.ade = backend; markAde();
+  markAde();
 }
 applyAde(false);
 // Sticky panels size to the viewport from where the workspace actually starts, so a
@@ -396,7 +403,7 @@ function renderModel(status: Pick<StatusResponse, 'voiceModel'>) {
 function showVoice(status: StatusResponse) {
   renderModel(status);
   // Agent mode: the calls of that ADE speak as one agent.
-  const agent = status.agent?.ade === backend ? status.agent.name : null;
+  const agent = backend === AGENT ? status.agent?.name : null;
   $('voice-agent').textContent = agent ? t('stage.agent', { name: agent }) : '';
   $('voice-agent').hidden = !agent;
   voiceReady = !!status.voiceReady; voiceProvider = status.voiceModel.provider || 'realtime';
@@ -468,6 +475,11 @@ async function boot() {
     }
   } catch (e) {
     if (generation !== viewGeneration) return;
+    // The agent entry was removed (in Settings, or from another browser): back to the first ADE.
+    if ((e as { reason?: string }).reason === 'no_agent' && backend === AGENT) {
+      backend = adeOptions().find(option => option.dataset.ade !== AGENT)?.dataset.ade || 't3'; localStorage.setItem('ade', backend);
+      applyAde(false); return boot();
+    }
     if (!$('login').hidden) setConnection('locked', t('connection.private'));
     else { notice(errorMessage(e)); if ($('workspace').hidden) setConnection('offline', t('connection.noServer')); }
   }
@@ -924,7 +936,9 @@ $('agent-form').onsubmit = async event => {
     const result = await api('/api/settings/agent', { agent: agent && JSON.parse(JSON.stringify(agent)) });
     showAgentSettings(result);
     formStatus('agent-status', result.agent ? t('settings.agentSaved', { name: result.name || '' }) : t('settings.agentCleared'), 'ok');
-    void refreshVoice();
+    // The switch shows the new entry; a page on the agent reloads its view.
+    if (backend === AGENT) void boot();
+    else void api('/api/status').then(status => { renderAdes(status.ades); showVoice(status); }).catch(() => { /* The next boot shows it. */ });
   } catch (error) {
     formStatus('agent-status', errorMessage(error), 'error');
   } finally { $('save-agent').removeAttribute('aria-busy'); lockSettings(); }
