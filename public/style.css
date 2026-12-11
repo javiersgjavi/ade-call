@@ -146,9 +146,11 @@ svg { width: 1em; height: 1em; flex: none; }
   --ade-index: 0;
   position: relative;
   display: grid;
-  grid-auto-columns: 1fr;
+  /* Equal columns whatever the names, so the thumb's slot is the option's. */
+  grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -415,6 +417,8 @@ main {
   font-weight: 500;
 }
 .voice-chip[hidden] { display: none; }
+/* Who the call speaks as matters more than the model details: it shrinks last. */
+#voice-agent { flex-shrink: 0; max-width: 60%; }
 
 .dial {
   position: relative;
@@ -744,6 +748,11 @@ audio { display: block; width: 100%; max-width: 320px; height: 40px; margin: 14p
   /* With the ADE switch there is no room for words: the dot alone says the
      state, and the text stays for screen readers. */
   .topbar:has(.ade-switch:not([hidden])) .pill { flex: none; width: 32px; padding: 0; gap: 0; justify-content: center; font-size: 0; }
+  /* Three entries (agent mode) on a phone: tighter options and smaller tiles. */
+  .ade-switch:has(> :nth-child(3)) .ade-option { gap: 5px; padding: 0 8px 0 4px; font-size: 13px; }
+  .ade-switch:has(> :nth-child(3)) .ade-logo { width: 22px; height: 22px; font-size: 12px; }
+  .ade-switch:has(> :nth-child(3)) .ade-logo svg { width: 13px; height: 13px; }
+  .ade-switch:has(> :nth-child(3)) .ade-option[data-ade="orca"] .ade-logo svg { width: 15px; }
 }
 /* iOS zooms into any field under 16px when it gets focus, and the page then
    stays wider than the screen. */
