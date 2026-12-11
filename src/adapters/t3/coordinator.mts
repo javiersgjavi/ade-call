@@ -5,7 +5,7 @@ interface DispatchReceipt extends MainThread { requestId: string; status: string
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, writeFileSync, renameSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { cliId, t3, t3Projects, t3ThreadGone } from './client.mjs';
+import { T3RefusedError, cliId, t3, t3Projects, t3StartModel, t3ThreadGone } from './client.mjs';
 import { NotDispatchedError, PROCESS_ID, errorMessage } from '../../shared/contracts.mjs';
 import { ago } from '../../direct/text.mjs';
 import { errorText, t3DeliveryPrompt } from '../../resources.mjs';
@@ -51,11 +51,14 @@ const UNCERTAIN = "status IN ('pending','unknown')";
 // This journal is Caller-owned. Native T3 state is changed only through its CLI.
 export class T3Coordinator {
   state: string; run: typeof t3; db: DatabaseSync; projects: () => { id: string; name: string }[]; now: () => number; owner: string; threadGone: (threadId: string) => boolean;
+  startModel: (projectId: string) => { provider: string; model: string } | null;
   // projects only names the project a thread belongs to in an error (read
-  // only); threadGone tells a deleted main thread from a failed read (read only).
-  constructor(state: string, run = t3, { projects = t3Projects, now = Date.now, owner = PROCESS_ID, threadGone = (id: string) => t3ThreadGone(id) }:
-    { projects?: () => { id: string; name: string }[]; now?: () => number; owner?: string; threadGone?: (threadId: string) => boolean } = {}) {
-    this.state = state; this.run = run; this.projects = projects; this.now = now; this.owner = owner; this.threadGone = threadGone;
+  // only); threadGone tells a deleted main thread from a failed read (read only);
+  // startModel picks the model of a new thread when the project has no default
+  // (read only; with a simulated CLI there is no T3 to read, so none by default).
+  constructor(state: string, run = t3, { projects = t3Projects, now = Date.now, owner = PROCESS_ID, threadGone = (id: string) => t3ThreadGone(id), startModel = run === t3 ? (id: string) => t3StartModel(id) : () => null }:
+    { projects?: () => { id: string; name: string }[]; now?: () => number; owner?: string; threadGone?: (threadId: string) => boolean; startModel?: (projectId: string) => { provider: string; model: string } | null } = {}) {
+    this.state = state; this.run = run; this.projects = projects; this.now = now; this.owner = owner; this.threadGone = threadGone; this.startModel = startModel;
     mkdirSync(state, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(join(state, 'dispatch.sqlite'));
     chmodSync(join(state, 'dispatch.sqlite'), 0o600);
@@ -82,12 +85,14 @@ export class T3Coordinator {
   }
   // Errors before the CLI send is attempted are NotDispatchedError: nothing
   // reached T3. Later ones may have delivered and stay uncertain.
-  async dispatch(request: { requestId: string; projectId: string; project: string; message: string; threadId?: string }, signal?: AbortSignal) {
+  // delivery 'agent': the agent mode's prompt (the user's words, nearly bare)
+  // instead of the messenger's, to the named thread or the main one alike.
+  async dispatch(request: { requestId: string; projectId: string; project: string; message: string; threadId?: string; delivery?: 'agent' }, signal?: AbortSignal) {
     let attempted = false;
     try { return await this.deliver(request, () => { attempted = true; }, signal); }
     catch (error) { throw attempted || error instanceof NotDispatchedError ? error : new NotDispatchedError(errorMessage(error), { cause: error }); }
   }
-  async deliver({ requestId, projectId, project, message, threadId }: { requestId: string; projectId: string; project: string; message: string; threadId?: string }, attempt: () => void, signal?: AbortSignal) {
+  async deliver({ requestId, projectId, project, message, threadId, delivery }: { requestId: string; projectId: string; project: string; message: string; threadId?: string; delivery?: 'agent' }, attempt: () => void, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const invalid = dispatchArgumentError({ requestId, projectId, project, message, threadId });
     if (invalid) throw new Error(invalid);
@@ -158,18 +163,21 @@ export class T3Coordinator {
         before = { ...(typeof current?.thread?.runCount === 'number' ? { runs: current.thread.runCount } : {}), latestRunId: current?.thread?.latestRunId ?? null };
         this.saveThread(main, explicit); this.registry();
       } else this.db.prepare('UPDATE dispatches SET targetTitle=? WHERE requestId=?').run(startTitle, requestId);
-      // resources/t3_delivery_prompt_{main,existing}.txt; the reference line stays
-      // in code because reads parse it back (REFERENCE).
-      const prompt = t3DeliveryPrompt(explicit ? 'existing' : 'main', { reference: referenceLine(requestId), message });
+      // resources/t3_delivery_prompt_{main,existing,agent}.txt; the reference line
+      // stays in code because reads parse it back (REFERENCE).
+      const prompt = t3DeliveryPrompt(delivery === 'agent' ? 'agent' : explicit ? 'existing' : 'main', { reference: referenceLine(requestId), message });
       signal?.throwIfAborted();
       // Durable before the CLI is invoked: a row still at attempted=0 provably
       // sent nothing. If another process released it meanwhile, nothing goes out.
       if (this.db.prepare("UPDATE dispatches SET attempted=1 WHERE requestId=? AND status='pending'").run(requestId).changes !== 1)
         throw new NotDispatchedError(errorText('send.released_while_preparing'));
+      // T3 refuses to start a thread in a project without a default model: reuse
+      // the model of its latest thread (docs/t3.md, "The project's main thread").
+      const model = target ? null : this.startModel(projectId);
       attempted = true; attempt();
       const result = (target
         ? await this.run(['thread', 'send', target, prompt])
-        : await this.run(['thread', 'start', projectId, prompt, '--title', startTitle])) as T3Response;
+        : await this.run(['thread', 'start', projectId, prompt, '--title', startTitle, ...(model ? ['--provider', model.provider, '--model', model.model] : [])])) as T3Response;
       if (!result?.threadId || (target && result.threadId !== target)) throw new Error(target
         ? errorText('t3.send.unconfirmed_thread', { thread: named(target, title) })
         : errorText('t3.send.unconfirmed_new_thread', { title: startTitle }));
@@ -178,11 +186,19 @@ export class T3Coordinator {
       // Acceptance by T3 is durable delivery, including a queued next turn. It
       // does not prove execution. Keep the CLI's distinction for the model and replays.
       const receipt: DispatchReceipt = { ...main, requestId, status: 'delivered', runId: result.runId || null,
-        delivery: verifiedDelivery(result.delivery), ...(before ? { before } : {}), ...(replaced ? { note: replaced } : {}) };
+        delivery: verifiedDelivery(result.delivery), ...(before ? { before } : {}) };
+      const notes = [replaced, model && `the project has no default model in T3; the new thread uses ${model.model}, the model of its most recent thread`].filter(Boolean);
+      if (notes.length) receipt.note = notes.join('; ');
       this.db.prepare("UPDATE dispatches SET status='delivered', receipt=? WHERE requestId=?").run(JSON.stringify(receipt), requestId);
       this.registry(); return receipt;
     } catch (error) {
-      this.db.prepare("UPDATE dispatches SET status=? WHERE requestId=? AND status='pending'").run(attempted ? 'unknown' : 'rejected', requestId);
+      // A refusal T3 makes while validating proves nothing was created or sent:
+      // rejected, not uncertain, so the project stays unblocked.
+      const refused = error instanceof T3RefusedError;
+      this.db.prepare("UPDATE dispatches SET status=? WHERE requestId=? AND status='pending'").run(attempted && !refused ? 'unknown' : 'rejected', requestId);
+      if (refused) throw new NotDispatchedError(error.refusal === 'no_default_model'
+        ? errorText('t3.send.refused_no_model', { title: startTitle })
+        : errorText('t3.send.refused_unknown_project'), { cause: error });
       throw error;
     }
   }
@@ -234,6 +250,10 @@ export class T3Coordinator {
       this.db.exec('COMMIT');
       return errorText('t3.release.done', { when: e.when, where: e.where, next: errorText(more ? 't3.release.more' : 't3.release.open') });
     } catch (error) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw error; }
+  }
+  // The project's main thread, if one is registered (read only).
+  mainThread(projectId: string) {
+    return (this.db.prepare('SELECT threadId FROM main_threads WHERE projectId=?').get(projectId) as { threadId?: string } | undefined)?.threadId || null;
   }
   projectName(id: string) {
     try { return this.projects().find(p => p.id === id)?.name; } catch { return undefined; }

@@ -4,7 +4,7 @@ import type { DeliveredThread, DirectAde } from '../direct/contract.mjs';
 import { StatusError } from '../shared/contracts.mjs';
 import WebSocket from 'ws';
 import { randomUUID } from 'node:crypto';
-import { noticeBody, noticeHeader, USER_QUIET_MS, type ThreadNotice } from '../conversation/thread-watch.mjs';
+import { noticeText, USER_QUIET_MS, type ThreadNotice } from '../conversation/thread-watch.mjs';
 import { DirectSession, requestIdFor, toolFailure, type ToolRun } from '../direct/session.mjs';
 import { callLanguage, directInstructions, languageReminder } from '../direct/prompt.mjs';
 import { redact } from '../direct/text.mjs';
@@ -160,8 +160,10 @@ export class GeminiCalls {
   get busy() { return this.creating || this.sessions.size > 0; }
   get working() { return this.running > 0; }
   // instructions: null clears them; undefined keeps them.
-  configure({ settings, key, instructions }: { settings?: GeminiSettings; key?: string | null; instructions?: string | null }) {
+  // ade: a new set of direct tools (agent mode changed in Settings); the next call uses it.
+  configure({ settings, key, instructions, ade }: { settings?: GeminiSettings; key?: string | null; instructions?: string | null; ade?: DirectAde }) {
     if (this.busy) throw new Error('End the call before changing the voice settings.');
+    if (ade) this.ade = ade;
     if (settings) this.apply(settings);
     if (instructions !== undefined) this.instructions = instructions || undefined;
     if (key !== undefined) this.key = key || undefined;
@@ -631,8 +633,7 @@ export class GeminiCalls {
     for (const call of this.sessions.values()) {
       if (notice.conversationId && call.conversationId && notice.conversationId !== call.conversationId) continue;
       if (!this.speakable(call)) continue;
-      const body = noticeBody(notice, notice.kind === 'progress' ? 400 : 2000);
-      this.system(call, noticeHeader(notice) + (body ? `\n${voiceNoteText('agentMessage', { body })}` : ''), !notice.quiet);
+      this.system(call, noticeText(notice, this.ade.persona), !notice.quiet);
       sent = true;
     }
     return sent;

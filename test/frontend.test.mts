@@ -28,9 +28,9 @@ test('call-only controls and gated sections start hidden', () => {
 });
 
 test('one voice design per provider (GPT Realtime or Gemini Live), always with direct tools', () => {
-  assert.deepEqual([...html.matchAll(/<select id="([^"]+)"/g)].map(m => m[1]), ['ui-language', 'setting-model', 'setting-reasoning', 'setting-voice', 'setting-gemini-voice', 'setting-eagerness', 'setting-noise', 'setting-transcription'], 'the interface language and the server-wide voice settings');
+  assert.deepEqual([...html.matchAll(/<select id="([^"]+)"/g)].map(m => m[1]), ['ui-language', 'setting-model', 'setting-reasoning', 'setting-voice', 'setting-gemini-voice', 'setting-eagerness', 'setting-noise', 'setting-transcription', 'agent-ade', 'agent-project', 'agent-thread', 'agent-workspace'], 'the interface language, the server-wide voice settings and agent mode');
   assert.doesNotMatch(app, /realtime-model|voice-model|localStorage[^;]*model/, 'the voice model is one server setting, not a per-browser choice');
-  assert.match(html, /<span id="voice-name" class="voice-name">GPT Realtime<\/span><span class="voice-chips"><span id="voice-reasoning" class="voice-chip" hidden><\/span><span id="voice-language" class="voice-chip" hidden><\/span><\/span>/);
+  assert.match(html, /<span id="voice-name" class="voice-name">GPT Realtime<\/span><span class="voice-chips"><span id="voice-reasoning" class="voice-chip" hidden><\/span><span id="voice-language" class="voice-chip" hidden><\/span><span id="voice-agent" class="voice-chip" hidden><\/span><\/span>/);
   assert.doesNotMatch(html, /id="voice-model"|stage-title|id="transcript"/, 'no model details, stage kicker or live caption: the conversation panel shows the transcript');
   assert.match(app, /provider: 'realtime'/);
 });
@@ -83,7 +83,8 @@ test('ADE switch marks one option, slides to it and is rebuilt from the server l
   }
   const option = (id: string, name: string) => { const n = new Node('button'); n.dataset.ade = id; n.attrs.role = 'radio'; n.textContent = name; return n; };
   const adeSwitch = new Node('div'); adeSwitch.children = [option('t3', 'T3'), option('orca', 'Orca')];
-  const scope = { adeSwitch, backend: 'orca', document: { getElementById: () => null, createElementNS: () => new Node('svg') },
+  const root = { dataset: {} as Record<string, string> };
+  const scope = { adeSwitch, backend: 'orca', document: { documentElement: root, getElementById: () => null, createElementNS: () => new Node('svg') },
     el: (tag: string, cls?: string, text?: string) => Object.assign(new Node(tag), { className: cls, textContent: text }) };
   runInNewContext('const adeOptions = () => [...adeSwitch.querySelectorAll()];\n' + app.slice(app.indexOf('function markAde('), app.indexOf('// Palette and thumb')) + app.slice(app.indexOf('function icon('), app.indexOf('function safeLink(')), scope);
   (scope as typeof scope & { markAde(): void }).markAde();
@@ -95,6 +96,18 @@ test('ADE switch marks one option, slides to it and is rebuilt from the server l
   assert.equal(adeSwitch.children[2].children[1].textContent, 'Next');
   assert.equal(adeSwitch.children[2].children[0].textContent, 'N');
   assert.equal(adeSwitch.props['--ade-count'], '3'); assert.equal(adeSwitch.props['--ade-index'], '1');
+  assert.equal(root.dataset.ade, 'orca');
+  // Agent mode adds the agent by its name, with its ADE's palette; it is redrawn on every list.
+  const render = (scope as typeof scope & { renderAdes(list: { id: string; name: string; theme?: string; agent?: boolean }[]): void }).renderAdes;
+  render([{ id: 't3', name: 'T3' }, { id: 'orca', name: 'Orca' }, { id: 'agent', name: 'ana', theme: 'orca', agent: true }]);
+  const agent = adeSwitch.children[2];
+  assert.deepEqual([agent.dataset.ade, agent.dataset.theme, (agent as Node & { className: string }).className], ['agent', 'orca', 'ade-option ade-agent']);
+  assert.deepEqual(agent.children.map(n => n.textContent), ['A', 'ana']);
+  (scope as { backend: string }).backend = 'agent';
+  render([{ id: 't3', name: 'T3' }, { id: 'orca', name: 'Orca' }, { id: 'agent', name: 'Bea', theme: 'orca', agent: true }]);
+  assert.notEqual(adeSwitch.children[2], agent);
+  assert.equal(adeSwitch.children[2].children[1].textContent, 'Bea');
+  assert.equal(adeSwitch.props['--ade-index'], '2'); assert.equal(root.dataset.ade, 'orca', 'the agent wears its ADE\'s palette');
 });
 
 test('form controls have accessible names', () => {
@@ -422,7 +435,7 @@ test('after a reload Settings shows the stored language and server values, and t
   // Language: this browser's localStorage, put back into the select on load.
   assert.match(app, /\$\('ui-language'\)\.value = storedPreference\(localStorage\);/);
   // Voice and key: read from the server each time Settings opens, never from this browser.
-  assert.match(app, /if \(signedIn\) \{\s*void refreshBrowsers\(\);\s*void loadVoiceSettings\(\);\s*watchSettingsBusy\(\);\s*\}/);
+  assert.match(app, /if \(signedIn\) \{\s*void refreshBrowsers\(\);\s*void loadVoiceSettings\(\);\s*void loadAgentSettings\(\);\s*watchSettingsBusy\(\);\s*\}/);
   assert.match(app, /select\.value = pendingVoice\[field\] \?\? result\.settings\[field\];/);
   // Custom instructions: text being edited is never replaced, and is sent as typed for the server to validate.
   // Only loadVoiceSettings and the instructions' own save fill the textarea, as InstructionsSync decides.

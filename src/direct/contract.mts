@@ -78,4 +78,7 @@ export interface DirectAde {
   catalog(state: DirectCallState): string | Promise<string>;
   // Optional background warm-up when a session opens; never adds tokens.
   prefetch?(): void;
+  // Agent mode: the voice speaks as this one agent and passes every request
+  // to it (resources/system_prompt_agent.txt); notices are said in its name.
+  persona?: { name: string };
 }

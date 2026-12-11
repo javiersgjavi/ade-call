@@ -72,10 +72,18 @@ export class StatusError extends Error {
   constructor(readonly status: number, message: string, options?: ErrorOptions) { super(message, options); }
 }
 export interface StatusResponse {
-  runtime: string; availability?: { error?: string }; ades: { id: string; name: string; capabilities: Capabilities; direct: boolean }[];
+  runtime: string; availability?: { error?: string }; ades: { id: string; name: string; theme?: string; capabilities: Capabilities; direct: boolean; agent?: boolean }[];
   conversation: Conversation; lastCall?: CallHistory; limitation?: string;
   voiceReady: boolean; voiceModel: { provider: VoiceProvider; model: string; reasoning: string; eagerness: string; noiseReduction: string; voice: string };
   eventCursor: number; voiceActive: string[]; serviceBusy: boolean;
+  // Agent mode: the ADE of the agent in the switch (id "agent"), and its name.
+  agent: { ade: string; name: string | null } | null;
+}
+// GET/POST /api/settings/agent: the agent mode setting and what can be chosen.
+export interface AgentSettingsResponse {
+  agent: { ade: 't3' | 'orca'; projectId: string; threadId?: string; worktreeId?: string; provider?: string; name?: string } | null;
+  name: string | null; busy: boolean;
+  options: Record<string, { projects: { id: string; name: string; threads?: { id: string; title: string }[]; workspaces?: { id: string; name: string }[] }[]; error?: boolean }>;
 }
 // GET/POST /api/settings/voice and POST /api/settings/key: the server-wide voice
 // settings, the values each one accepts and whether a key exists (never the key).

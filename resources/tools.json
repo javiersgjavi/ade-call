@@ -41,6 +41,23 @@
       "projectId": { "type": "string", "minLength": 1, "required": true, "description": "Short ID of the blocked project", "example": "3f9a1c2e" }
     }
   },
+  "agent_send": {
+    "description": "Passes the user's message, in the user's words, to the agent you speak for. Its answer arrives later as a system notice.",
+    "parameters": {
+      "message": { "type": "string", "minLength": 1, "maxLength": 8000, "required": true, "description": "What the user asked or said, as the user, in their language and words; nothing added", "example": "Look at the supplier email from this morning and tell me what they want" }
+    }
+  },
+  "agent_read": {
+    "description": "Reads the latest messages of the agent you speak for and whether it is still working. In this call, rereading returns only what is new.",
+    "parameters": {
+      "messages": { "type": "integer", "minimum": 1, "maximum": "{{max}}", "description": "How many messages (1-{{max}}; {{default}} by default)" },
+      "offset": { "type": "integer", "minimum": 0, "description": "To go back: messages=6, offset=6 reads the 6 before the latest 6" }
+    }
+  },
+  "agent_release_uncertain": {
+    "description": "Lets new messages through after one whose delivery was uncertain, without sending anything. Only after reading the conversation, telling the user it is not there and hearing them decide to let it go.",
+    "parameters": {}
+  },
   "read_document": {
     "description": "Reads one page (~10 KB) of a Markdown or text document of the project. If there is more, it gives the offset to continue.",
     "parameters": {
@@ -128,6 +145,15 @@
         "message": { "type": "string", "minLength": 1, "required": true, "description": "Current request" },
         "model": { "type": "string", "minLength": 1, "description": "Requested model, optional" },
         "effort": { "type": "string", "minLength": 1, "description": "Requested reasoning, optional; requires model" }
+      }
+    }
+  },
+  "_agent_orca": {
+    "agent_read": {
+      "description": "Reads the screen of the agent you speak for: its latest answer is near the bottom. In this call, rereading says when nothing changed.",
+      "parameters": {
+        "output": { "type": "boolean", "description": "Read the accumulated output instead of the screen, for an answer longer than the screen (false by default)" },
+        "lines": { "type": "integer", "minimum": 1, "maximum": "{{max}}", "description": "With output: how many recent lines (1-{{max}}; {{default}} by default)" }
       }
     }
   }

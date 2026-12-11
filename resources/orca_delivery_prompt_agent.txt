@@ -1,0 +1,1 @@
+[Said by voice on a phone call: your reply will be read aloud, so answer as you would speak, without tables or code unless asked.] {{message}}
