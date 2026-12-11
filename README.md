@@ -38,12 +38,13 @@ It finds threads by the name you say out loud and reads threads, subagents and d
 
 ## Why you can trust it with your agents
 
-- **Nothing is sent without your yes.** It proposes the exact request first. The server refuses any send that does not follow something new you said, runs each send once and never retries an uncertain one automatically ([delivery safety](docs/delivery-safety.md)).
+- **Nothing is sent without your yes.** It proposes the exact request first. The server refuses any send that does not follow something new you said, runs each send once and never retries an uncertain one automatically ([delivery safety](docs/delivery-safety.md)). The one exception is an agent you added in agent mode, where talking to it is the request.
 - **Your keys stay home.** With OpenAI, audio goes from the phone straight to OpenAI; with Gemini, your server relays it ([Gemini Live](docs/gemini.md)). The keys and every action on your projects stay on your machine.
 - **It keeps the record.** The conversation carries across calls, and the Conversation panel shows the transcript and every tool run.
 
 ## And a few more things
 
+- **It can be your assistant's voice.** In [agent mode](docs/agent-mode.md) you add one agent, in T3 Code or Orca, to the switch at the top under its own name. Calling it, the voice speaks as that agent: everything you say goes straight to its conversation, with no proposal to confirm, its answers are said in first person, and you can correct or cancel what you asked at any time. Its memory and personality stay in the agent; the ADEs keep the usual voice.
 - **It tells you when the agent is done.** During the call it lets you know when an agent you just sent work to makes progress or finishes its turn (T3 Code only).
 - **It answers quickly.** With T3 Code, a read-only fingerprint of the local database skips the CLI when nothing changed.
 - **It speaks your language.** The voice follows whichever language you use; the interface is in English and Spanish.
@@ -108,6 +109,7 @@ You can give this repository to your coding agent and ask:
 | [How it works](docs/how-it-works.md) | The path of a call, reads and sends, with a diagram |
 | [Architecture](docs/architecture.md) | Components and request flows |
 | [Delivery safety](docs/delivery-safety.md) | When and how the voice may send a request |
+| [Agent mode](docs/agent-mode.md) | One agent in the switch that the voice speaks as |
 
 The full index is in [docs/README.md](docs/README.md).
 
