@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { directInstructions, languageReminder, spokenLanguage } from '../src/direct/prompt.mjs';
 import { t3DirectTools, T3_PROMPT } from '../src/direct/t3.mjs';
 import { orcaDirectTools, ORCA_PROMPT } from '../src/direct/orca.mjs';
+import { t3AgentTools } from '../src/direct/t3-agent.mjs';
+import { orcaAgentTools } from '../src/direct/orca-agent.mjs';
 import { orcaTools } from '../src/adapters/orca/tools.mjs';
 import { render, resourceText, t3DeliveryPrompt, toolSchema, toolSpecs, type ParameterSpec } from '../src/resources.mjs';
 
@@ -66,7 +68,7 @@ test('voice_language.json names any language and accent it is given, and every t
 
 test('every error message key used in src exists, and every message is used', () => {
   // Keys appear literally: errorText('key') or as a ternary value passed to it.
-  const used = new Set([...code.matchAll(/'((?:ids|send|release|document|t3|orca)\.[a-z_.]+)'/g)].map(m => m[1]));
+  const used = new Set([...code.matchAll(/'((?:ids|send|release|document|t3|orca|agent)\.[a-z_.]+)'/g)].map(m => m[1]));
   for (const key of used) assert.ok(Object.hasOwn(errors, key), `error_messages.json: missing ${key}`);
   for (const key of Object.keys(errors)) assert.ok(used.has(key), `error_messages.json: ${key} is unused`);
 });
@@ -82,22 +84,23 @@ function valid(spec: ParameterSpec, value: unknown): boolean {
 
 test('tools.json declares type, description and valid examples, and the offered tools are built from it', () => {
   const specs = toolSpecs();
-  const groups = [Object.entries(specs).filter(([name]) => name !== '_orca_adapter'), Object.entries(specs._orca_adapter)];
+  const groups = [Object.entries(specs).filter(([name]) => !name.startsWith('_')), Object.entries(specs._orca_adapter), Object.entries(specs._agent_orca)];
   for (const [name, spec] of groups.flat()) for (const [field, p] of Object.entries(spec.parameters)) {
     assert.ok(['string', 'integer', 'boolean', 'array'].includes(p.type), `${name}.${field}: type`);
     assert.ok(p.description && p.description.length >= 8, `${name}.${field}: description`);
     if (p.example !== undefined) assert.ok(valid(p, p.example), `${name}.${field}: example ${JSON.stringify(p.example)}`);
   }
-  const offered = [...t3DirectTools({ state: '/nonexistent' }), ...orcaDirectTools({ state: '/nonexistent' })];
+  const offered = [...t3DirectTools({ state: '/nonexistent' }), ...orcaDirectTools({ state: '/nonexistent' }), ...t3AgentTools({ ade: 't3', projectId: 'p' }, { state: '/nonexistent' }), ...orcaAgentTools({ ade: 'orca', projectId: 'p', worktreeId: 'w' }, { state: '/nonexistent' })];
   const key = (name: string) => name.endsWith('_read_document') ? 'read_document' : name;
+  const group = (tool: { name: string; description: string }) => tool.name === 'agent_read' && tool.description.includes('screen') ? '_agent_orca' as const : undefined;
   const vars = { max: 0, default: 0 };
   for (const tool of offered) {
-    const built = toolSchema(key(tool.name), vars) as { description: string; parameters: { properties: Record<string, object> } };
+    const built = toolSchema(key(tool.name), vars, group(tool)) as { description: string; parameters: { properties: Record<string, object> } };
     assert.deepEqual(Object.keys((tool.parameters as typeof built.parameters).properties), Object.keys(built.parameters.properties), tool.name);
     assert.equal(tool.description, built.description, tool.name);
   }
   const names = new Set(offered.map(t => key(t.name)));
-  for (const name of Object.keys(specs)) if (name !== '_orca_adapter') assert.ok(names.has(name), `${name} is not offered`);
+  for (const name of Object.keys(specs)) if (!name.startsWith('_')) assert.ok(names.has(name), `${name} is not offered`);
   for (const tool of orcaTools({ state: '/nonexistent' })) assert.ok(specs._orca_adapter[tool.name], tool.name);
   // Placeholders become numbers in the schema and text in the description; the example closes it.
   const read = toolSchema('t3_read_thread', { max: 50, default: 6 }).parameters.properties as Record<string, { maximum?: unknown; description: string }>;

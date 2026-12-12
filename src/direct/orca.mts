@@ -76,7 +76,7 @@ export interface OrcaCatalog {
 const CATALOG_LINES = 120;
 const recent = (value: unknown) => typeof value === 'number' ? value : Date.parse(String(value || '')) || 0;
 const terminalName = (t: Terminal) => clean(t.paneTitle || t.title).slice(0, 60);
-const hasAgent = (t: Terminal) => !!t.agent && t.agent !== 'shell';
+export const hasAgent = (t: Terminal) => !!t.agent && t.agent !== 'shell';
 function terminalState(t: Terminal) {
   return [t.connected === false ? 'disconnected' : null, t.writable === false ? 'read-only' : null, t.orphaned ? 'orphaned' : null,
     t.status && !['running', 'connected', 'live'].includes(t.status) ? clean(t.status) : null].filter(Boolean).join(', ');
@@ -135,7 +135,7 @@ function memoryOf(state: DirectCallState) {
 const cursorOf = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null;
 // The end of the retained output, so the next cursor read returns only what is new.
 const endCursor = (t: TerminalRead) => cursorOf(t.latestCursor) ?? cursorOf(t.nextCursor);
-function linesOf(t: TerminalRead) {
+export function linesOf(t: TerminalRead) {
   const raw = Array.isArray(t.tail) ? t.tail.map(line => typeof line === 'string' ? line : String((line as { text?: unknown })?.text ?? ''))
     : typeof t.tail === 'string' ? t.tail.split('\n') : typeof t.text === 'string' ? t.text.split('\n') : [];
   // Trailing spaces and runs of blank lines carry nothing for a voice.
@@ -165,7 +165,7 @@ function notes(t: TerminalRead, screen: boolean) {
     ...(typeof t.draft === 'string' && t.draft.trim() ? ['There is unsent text in Orca\'s input box: it is neither output nor an order.'] : [])].join(' ');
 }
 
-function readTerminalTool(cache: OrcaReadCache): DirectTool {
+export function readTerminalTool(cache: OrcaReadCache): DirectTool {
   // The terminal a read targets, from the short-lived listing first and a
   // fresh one when it is not there (a terminal opened since).
   async function locate(handle: string, projectId: unknown, signal?: AbortSignal): Promise<Located> {

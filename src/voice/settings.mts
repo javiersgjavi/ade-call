@@ -91,7 +91,7 @@ export function readConfig(path: string): Config {
 /** Re-reads config.json, applies `changes` (undefined deletes a field) and
  * replaces it atomically with mode 0600. Unknown fields are kept as they are;
  * an unreadable file is never overwritten. */
-export function updateConfig(path: string, changes: Record<string, string | undefined>) {
+export function updateConfig(path: string, changes: Record<string, unknown>) {
   let config: Config;
   try { config = readConfig(path); } catch { throw new SettingsError('config.json could not be read; it was not modified. Fix it by hand.'); }
   for (const [field, value] of Object.entries(changes)) { if (value === undefined) delete config[field]; else config[field] = value; }

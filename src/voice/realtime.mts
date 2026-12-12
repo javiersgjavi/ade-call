@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 import { randomUUID } from 'node:crypto';
 import { audioDiagnostics } from './diagnostics.mjs';
 import { isHintEcho } from '../conversation/hint-echo.mjs';
-import { noticeBody, noticeHeader, USER_QUIET_MS, type ThreadNotice } from '../conversation/thread-watch.mjs';
+import { noticeText, USER_QUIET_MS, type ThreadNotice } from '../conversation/thread-watch.mjs';
 import { DirectSession, requestIdFor, toolFailure, type FunctionCall } from '../direct/session.mjs';
 import { callLanguage, directInstructions, languageReminder, type CallLanguage } from '../direct/prompt.mjs';
 import { redact } from '../direct/text.mjs';
@@ -157,8 +157,10 @@ export class RealtimeCalls {
   // service waits for it as it waits for a call (see shutdown in server.mts).
   get working() { return this.running > 0; }
   // instructions: null clears them; undefined keeps them.
-  configure({ settings, key, instructions }: { settings?: RealtimeSettings; key?: string | null; instructions?: string | null }) {
+  // ade: a new set of direct tools (agent mode changed in Settings); the next call uses it.
+  configure({ settings, key, instructions, ade }: { settings?: RealtimeSettings; key?: string | null; instructions?: string | null; ade?: DirectAde }) {
     if (this.busy) throw new Error('End the call before changing the voice settings.');
+    if (ade) this.ade = ade;
     if (settings) this.apply(settings);
     if (instructions !== undefined) this.instructions = instructions || undefined;
     if (key !== undefined) this.key = key || undefined;
@@ -423,8 +425,7 @@ export class RealtimeCalls {
       if (notice.conversationId && call.conversationId && notice.conversationId !== call.conversationId) continue;
       if (!this.speakable(call)) continue;
       call.resultAt = Date.now();
-      const body = noticeBody(notice, notice.kind === 'progress' ? 400 : 2000);
-      this.system(call, noticeHeader(notice) + (body ? `\n${voiceNoteText('agentMessage', { body })}` : ''), !notice.quiet);
+      this.system(call, noticeText(notice, this.ade.persona), !notice.quiet);
       sent = true;
     }
     return sent;

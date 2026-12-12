@@ -40,6 +40,8 @@
   "t3.send.wrong_project": "Thread {{thread}} belongs to {{owner}}, not to \"{{project}}\". Nothing was sent. If it is the thread the user accepted, repeat the send with {{retry}}; if not, ask them.",
   "t3.send.archived": "Thread {{thread}} is archived and does not accept sends. Nothing was sent. Propose to the user sending it to the project's main thread (without threadId) or to another open thread, and wait for their yes.",
   "t3.send.unconfirmed_thread": "T3 answered the send without confirming the destination thread: the message may have reached thread {{thread}}. Do not repeat it; read that thread now with t3_read_thread and tell the user what you see.",
+  "t3.send.refused_no_model": "T3 refused to create the thread \"{{title}}\": the project has no default model and none of its threads shows one to reuse. Nothing was sent and nothing is blocked; do not retry it. Tell the user to choose a default model for the project in T3, or offer to send it to one of its existing threads.",
+  "t3.send.refused_unknown_project": "T3 does not know that project, so nothing was sent and nothing is blocked. Check the project in the catalog and do not retry the same ID.",
   "t3.send.unconfirmed_new_thread": "T3 answered without returning the ID of the new thread: \"{{title}}\" may have been created with the message. Do not repeat it; find it now with t3_find_threads, read it and tell the user what you see.",
   "t3.release.unread": "Before releasing it has to be checked: read thread {{thread}} now with t3_read_thread and tell the user whether their message is there. Nothing was changed.",
   "t3.release.not_blocked": "NOT BLOCKED: no uncertain send is blocking this project. Nothing was changed or sent.",
@@ -79,5 +81,14 @@
   "orca.send.in_flight": "Another send to this project is in progress right now ({{when}}, {{where}}); its delivery is still uncertain. Nothing was sent now. Wait for its result, {{check}} and do not repeat it.",
   "orca.send.blocked": "An earlier send to this project has an uncertain delivery ({{when}}, {{where}}): it may have arrived without an answer. For safety nothing more is sent to this project until it is cleared up. Nothing was sent now. {{Check}} and tell the user what you see. Orca does not allow checking delivery by reference: if you do not see that it arrived and the user decides to unblock or resend, call orca_release_uncertain and then, if they asked, resend.",
   "orca.send.uncertain": "Uncertain delivery in Orca: there is no confirmed receipt of the send {{where}}, and it may have arrived. Do not repeat it; {{check}} and tell the user what you see.",
-  "orca.release.unread": "Before releasing it has to be checked: read terminal {{terminal}} now with orca_read_terminal and tell the user what you see. Nothing was changed."
+  "orca.release.unread": "Before releasing it has to be checked: read terminal {{terminal}} now with orca_read_terminal and tell the user what you see. Nothing was changed.",
+  "agent.unknown_project": "The agent's project is not in T3 (removed, or the agent mode setting names another installation). Nothing was sent. Tell the user it cannot reach you right now; the owner must fix the setting.",
+  "agent.journal_unavailable": "The conversation could not be located: ADE Call's journal is not available. Nothing was read.",
+  "agent.no_conversation": "There is no conversation yet: nothing has been said to the agent from a call. The first message starts it.",
+  "agent.catalog_unavailable": "The conversation could not be read when the call started; read it with agent_read when needed.",
+  "agent.orca_no_agent": "No agent is running in the agent's Orca workspace, and agent mode has no provider set to start one. Nothing was sent. Tell the user you cannot be reached right now; the owner must start the agent in Orca or set a provider.",
+  "agent.orca_idle_start": "No agent is running right now; the next message starts one, which takes a few seconds.",
+  "agent.orca_idle_none": "No agent is running right now, and none can be started from the call.",
+  "agent.orca_sent": "DELIVERED: the agent has the message. Delivered does not mean done; a notice brings its answer when its screen settles.",
+  "agent.orca_started": "DELIVERED: a new agent was started with the message; it takes a few seconds to begin. Delivered does not mean done; a notice brings its answer when its screen settles."
 }

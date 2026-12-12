@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Message, T3Response } from '../src/shared/contracts.mjs';
 import { NotDispatchedError } from '../src/shared/contracts.mjs';
 import { T3Coordinator, referenceLine } from '../src/adapters/t3/coordinator.mjs';
+import { T3RefusedError } from '../src/adapters/t3/client.mjs';
 import { formatReceipt } from '../src/adapters/t3/format.mjs';
 import { OrcaDispatch } from '../src/adapters/orca/dispatch.mjs';
 import { t3DirectTools } from '../src/direct/t3.mjs';
@@ -237,4 +238,30 @@ test('Orca: an uncertain send is released only by decision after reading its ter
       assert.equal(mutations, 3, 'the released send was never repeated');
     } finally { j.close(); }
   } finally { rmSync(state, { recursive: true, force: true }); }
+});
+
+test('a new main thread reuses the latest model when the project has none; a refusal by T3 is rejected and blocks nothing', async () => {
+  const state = mkdtempSync(join(tmpdir(), 'uncertain-refused-'));
+  const fake = fakeT3({});
+  let model: { provider: string; model: string } | null = { provider: 'claudeAgent', model: 'model-x' };
+  const c = new T3Coordinator(state, fake.run, { projects: () => [{ id: 'huerto', name: 'Huerto' }], threadGone: () => false, startModel: () => model });
+  try {
+    const receipt = await c.dispatch({ ...base, requestId: 'voice:call:m1' });
+    assert.deepEqual(fake.calls.at(-1)!.slice(4), ['--title', 'Voice · Huerto · Main', '--provider', 'claudeAgent', '--model', 'model-x']);
+    assert.match(String(receipt.note), /no default model.*model-x/);
+
+    // T3 refuses the start while validating it: nothing exists, nothing is blocked.
+    c.db.prepare('DELETE FROM main_threads').run(); model = null;
+    const real = fake.run;
+    c.run = async args => { if (args[1] === 'start') { fake.calls.push(args); throw new T3RefusedError('no_default_model'); } return real(args); };
+    await assert.rejects(c.dispatch({ ...base, requestId: 'voice:call:m2' }), e => e instanceof NotDispatchedError && /no default model.*Nothing was sent and nothing is blocked/s.test(e.message));
+    assert.deepEqual(fake.calls.at(-1)!.slice(4), ['--title', 'Voice · Huerto · Main'], 'no model to reuse: T3 decides');
+    assert.equal(status(state, 'voice:call:m2'), 'rejected');
+    assert.equal(c.blocking('huerto'), undefined);
+
+    // Any other failure after the start was invoked stays uncertain.
+    c.run = async args => { if (args[1] === 'start') throw new Error('lost answer'); return real(args); };
+    await assert.rejects(c.dispatch({ ...base, requestId: 'voice:call:m3' }), e => !(e instanceof NotDispatchedError));
+    assert.equal(status(state, 'voice:call:m3'), 'unknown');
+  } finally { c.close(); rmSync(state, { recursive: true, force: true }); }
 });

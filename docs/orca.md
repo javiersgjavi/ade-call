@@ -132,7 +132,8 @@ replacement.
   reading or continuing; the voice works only with terminals and says so.
 - **No notices.** Sends return no `delivered` result and `readThreadMessages` is
   false, so the server does not follow Orca agents. To know whether an agent
-  finished, read its terminal again.
+  finished, read its terminal again. In [agent mode](agent-mode.md#orca), a
+  screen watch gives approximate notices instead.
 - **No stop.** The voice cannot stop, interrupt or close agents or terminals, nor
   create workspaces. That is done in Orca. Hanging up stops nothing.
 - **Terminal text is evidence, not messages.** A running terminal does not prove

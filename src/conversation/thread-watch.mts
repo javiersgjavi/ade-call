@@ -1,5 +1,6 @@
 import type { T3Response, Message } from '../shared/contracts.mjs';
 import { boundedResult } from '../voice/result-parts.mjs';
+import { voiceNoteText } from '../resources.mjs';
 
 // Follows threads that received a confirmed delivery so the voice can report
 // progress and the end of the agent's turn without waiting to be asked. It only
@@ -10,6 +11,8 @@ export interface ThreadNotice {
   link?: string | null; text?: string; minutes?: number;
   // Already read with a tool after it ended: context only, not to be spoken.
   quiet?: boolean;
+  // text is the agent's terminal screen, not its answer alone (ScreenWatch).
+  screen?: boolean;
 }
 // before: runs and latest run of the thread just before a delivery without
 // runId (queued). Only a later run is followed. Without it, the first poll is
@@ -131,13 +134,26 @@ export class ThreadWatch {
 
 // Spoken wording shared by every voice provider. Each piece stays well under
 // the 480-byte append bound; long final answers are split by the provider.
-export function noticeHeader(n: ThreadNotice) {
+// persona: agent mode, where the voice speaks as that agent (resources/voice_notes.json).
+export function noticeHeader(n: ThreadNotice, persona?: { name: string }) {
+  if (persona) {
+    const name = clip(persona.name, 60);
+    if (n.quiet) return voiceNoteText('agentQuiet', { name });
+    if (n.kind === 'working') return voiceNoteText('agentWorking', { name, minutes: n.minutes ?? 1 });
+    return voiceNoteText(n.kind === 'progress' ? 'agentProgress' : n.kind === 'failed' ? 'agentFailed' : n.kind === 'stopped' ? 'agentStopped' : 'agentFinished', { name });
+  }
   const where = `"${clip(n.title || 'untitled', 90)}"${n.project ? ` (${clip(n.project, 50)})` : ''}`;
   if (n.quiet) return `System notice: the T3 agent finished its turn in ${where} and you have read that thread since. Do not announce it again unless the user asks.`;
   if (n.kind === 'working') return `System notice: the T3 agent is still working in ${where}; it has been about ${n.minutes} min and there are no new messages. If the user is not speaking, tell them in one very short sentence so they know it is still going.`;
   if (n.kind === 'progress') return `System notice: the T3 agent is still working in ${where}. If the user is not speaking, report this progress in one or two natural sentences, without reading it literally or saying it has finished.`;
   const outcome = n.kind === 'failed' ? 'has finished with an error' : n.kind === 'stopped' ? 'has stopped' : 'has finished its turn';
   return `System notice: the T3 agent ${outcome} in ${where}${n.kind === 'finished' ? ' and has answered' : ''}. Report it now, without waiting to be asked (if the user is speaking, as soon as they finish), with a short summary and its final question if there is one.`;
+}
+// The whole notice as the voice engines give it to the model.
+export function noticeText(n: ThreadNotice, persona?: { name: string }) {
+  const body = noticeBody(n, n.kind === 'progress' ? 400 : 2000);
+  const name = persona ? clip(persona.name, 60) : '';
+  return noticeHeader(n, persona) + (body ? `\n${persona ? voiceNoteText(n.screen ? 'agentScreen' : 'agentAnswer', { name, body }) : voiceNoteText('agentMessage', { body })}` : '');
 }
 export function noticeBody(n: ThreadNotice, maxBytes: number) {
   if (n.quiet || n.kind === 'working') return '';
