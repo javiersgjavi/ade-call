@@ -42,13 +42,13 @@
     }
   },
   "agent_send": {
-    "description": "Passes the user's message, in the user's words, to the agent you speak for. Its answer arrives later as a system notice.",
+    "description": "Puts what the user said, in their words, into your written conversation, where you do the work as yourself. Your answer arrives later as a system notice.",
     "parameters": {
       "message": { "type": "string", "minLength": 1, "maxLength": 8000, "required": true, "description": "What the user asked or said, as the user, in their language and words; nothing added", "example": "Look at the supplier email from this morning and tell me what they want" }
     }
   },
   "agent_read": {
-    "description": "Reads the latest messages of the agent you speak for and whether it is still working. In this call, rereading returns only what is new.",
+    "description": "Reads the latest messages of your written conversation (your memory) and whether you are still working on something. In this call, rereading returns only what is new.",
     "parameters": {
       "messages": { "type": "integer", "minimum": 1, "maximum": "{{max}}", "description": "How many messages (1-{{max}}; {{default}} by default)" },
       "offset": { "type": "integer", "minimum": 0, "description": "To go back: messages=6, offset=6 reads the 6 before the latest 6" }
@@ -150,7 +150,7 @@
   },
   "_agent_orca": {
     "agent_read": {
-      "description": "Reads the screen of the agent you speak for: its latest answer is near the bottom. In this call, rereading says when nothing changed.",
+      "description": "Reads your terminal screen: your latest answer is near the bottom. In this call, rereading says when nothing changed.",
       "parameters": {
         "output": { "type": "boolean", "description": "Read the accumulated output instead of the screen, for an answer longer than the screen (false by default)" },
         "lines": { "type": "integer", "minimum": 1, "maximum": "{{max}}", "description": "With output: how many recent lines (1-{{max}}; {{default}} by default)" }

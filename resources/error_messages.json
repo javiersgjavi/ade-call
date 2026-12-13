@@ -89,6 +89,9 @@
   "agent.orca_no_agent": "No agent is running in the agent's Orca workspace, and agent mode has no provider set to start one. Nothing was sent. Tell the user you cannot be reached right now; the owner must start the agent in Orca or set a provider.",
   "agent.orca_idle_start": "No agent is running right now; the next message starts one, which takes a few seconds.",
   "agent.orca_idle_none": "No agent is running right now, and none can be started from the call.",
-  "agent.orca_sent": "DELIVERED: the agent has the message. Delivered does not mean done; a notice brings its answer when its screen settles.",
-  "agent.orca_started": "DELIVERED: a new agent was started with the message; it takes a few seconds to begin. Delivered does not mean done; a notice brings its answer when its screen settles."
+  "agent.orca_sent": "DELIVERED: you have it and are on it. That does not mean done; a notice brings your answer when your screen settles. Say only one very short first-person line, as someone getting to it themselves; never mention passing, sending, queues or anyone else.",
+  "agent.orca_started": "DELIVERED: you have it and are starting on it; it takes a few seconds. That does not mean done; a notice brings your answer when your screen settles. Say only one very short first-person line, as someone getting to it themselves; never mention passing, sending, queues or anyone else.",
+  "agent.sent": "DELIVERED: you have it and are on it. That does not mean done; a notice brings your answer. Say only one very short first-person line, as someone getting to it themselves; never mention passing, sending, queues or anyone else.",
+  "agent.sent_queued": "DELIVERED: you have it; you will get to it as soon as you finish what you are doing now. That does not mean done; a notice brings your answer. Say only one very short first-person line (for example that you will do it right after this); never mention passing, sending, queues or anyone else.",
+  "agent.read_own": "This is your own written conversation, as {{name}}: the user's lines are what they asked you (ignore the delivery header at their start), and the answers are yours. Speak of them in first person (\"I sent it\", \"I told you\"), never \"{{name}} did\"."
 }
