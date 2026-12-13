@@ -50,7 +50,7 @@ test('Orca agent mode speaks as the agent with tools that take no IDs', () => {
   try {
     assert.deepEqual(s.ade.tools.map(t => t.name), ['agent_read', 'agent_send', 'agent_release_uncertain']);
     for (const tool of s.ade.tools) assert.ok(!Object.keys((tool.parameters as { properties: object }).properties).some(p => /projectId|terminal|worktreeId/.test(p)), tool.name);
-    assert.match(directInstructions(s.ade), /you are the voice of Ana/);
+    assert.match(directInstructions(s.ade), /ROLE: you are Ana, the user's assistant/);
     assert.equal(setup({}, []).ade.persona?.name, 'Asistente', 'the project name by default');
   } finally { s.cleanup(); }
 });
@@ -121,7 +121,7 @@ test('the screen watch reports an answer when the screen changes after a send an
   assert.equal(notices.length, 1);
   assert.equal(notices[0].kind, 'finished');
   assert.equal(notices[0].screen, true);
-  assert.match(noticeText(notices[0], { name: 'Ana' }), /Ana's terminal screen, last lines/);
+  assert.match(noticeText(notices[0], { name: 'Ana' }), /Your terminal screen as Ana, last lines/);
   assert.equal(watch.watches.size, 0);
 
   // A screen that never changes after the send is dropped without a notice.

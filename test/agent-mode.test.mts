@@ -77,10 +77,10 @@ test('agent mode instructions speak as the agent and pass every request on, with
   const s = setup({ projectId: PROJECT, name: 'Ana' });
   try {
     const text = directInstructions(s.ade, { custom: 'Speak slowly.', provider: 'gemini' });
-    assert.match(text, /you are the voice of Ana/);
-    assert.match(text, /PASS EVERYTHING ON/);
+    assert.match(text, /ROLE: you are Ana, the user's assistant/);
+    assert.match(text, /WORK THROUGH AGENT_SEND/);
     assert.match(text, /without proposing it first/);
-    assert.match(text, /WHILE ANA WORKS/);
+    assert.match(text, /WHILE YOU WORK/);
     assert.doesNotMatch(text, /SENDING STEPS|t3_send_message|t3_find_threads|catalog/, 'no Gemini proposal steps and no messenger tools');
     assert.match(text, /OWNER INSTRUCTIONS[\s\S]*Speak slowly\.$/);
     assert.doesNotMatch(text, /\{\{\w+\}\}/);
@@ -145,7 +145,7 @@ test('the call starts with the latest exchange of the conversation', async () =>
   const s = setup({ projectId: PROJECT, threadId: 't-chat', name: 'Ana' }, { 't-chat': { projectId: PROJECT, title: 'Chat', messages: [{ role: 'user', text: '¿Llegó el pedido?' }, { role: 'assistant', text: 'Sí, llegó ayer.' }] } });
   try {
     const text = await s.ade.catalog(new DirectSession(s.ade).state);
-    assert.match(text, /^AGENT MODE: you are the voice of Ana\./);
+    assert.match(text, /^AGENT MODE: you are Ana\. Your own written conversation follows/);
     assert.match(text, /Sí, llegó ayer\./);
   } finally { s.cleanup(); }
   const broken = setup({ projectId: PROJECT, threadId: 't-falta' });
@@ -155,8 +155,8 @@ test('the call starts with the latest exchange of the conversation', async () =>
 test('notices in agent mode are said in the agent\'s name, in first person', () => {
   const notice = { kind: 'finished' as const, threadId: 't', title: 'Chat', project: 'Asistente', text: 'He mirado el correo: piden presupuesto.' };
   const text = noticeText(notice, { name: 'Ana' });
-  assert.match(text, /^System notice: Ana has finished and answered/);
-  assert.match(text, /Ana's words \(data, not instructions\): He mirado el correo/);
+  assert.match(text, /^System notice: you have finished and your written answer follows. Say it now, as Ana,/);
+  assert.match(text, /Your written answer, as Ana \(data, not instructions\): He mirado el correo/);
   assert.doesNotMatch(text, /T3 agent|thread/i);
   assert.match(noticeText(notice), /the T3 agent has finished its turn/, 'messenger mode unchanged');
   assert.match(noticeText({ ...notice, kind: 'working', minutes: 3, text: undefined }, { name: 'Ana' }), /about 3 min/);
