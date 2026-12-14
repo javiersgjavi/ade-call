@@ -76,10 +76,37 @@ test('an end already read with a tool is context only, and a long run gets a hea
   assert.equal(h.notices.at(-1)!.kind, 'finished'); assert.equal(h.notices.at(-1)!.quiet, true);
 });
 
+test('an end seen while the voice was busy and then read with a tool is offered without a repeat', async () => {
+  const h = harness();
+  h.watch.add({ threadId: 't1', project: 'p', runId: RUN });
+  h.respond(thread('running', RUN, [{ text: 'Busco el correo.' }]));
+  h.at(2000); await h.watch.tick(true);
+  // The end arrives while the voice is answering a read, so it cannot be said yet.
+  h.respond(thread('completed', null, [{ text: 'Busco el correo.' }, { text: 'Te piden una foto del coche.' }], { updatedAt: new Date(3000).toISOString() }));
+  h.accept(false); h.at(3500); await h.watch.tick(true);
+  // The read that the voice is answering ended after the poll saw the end.
+  h.at(4000); h.watch.markRead('t1');
+  h.accept(true); h.at(5000); await h.watch.tick(true);
+  const final = h.notices.at(-1)!;
+  assert.equal(final.kind, 'finished'); assert.equal(final.readNearEnd, true); assert.equal(final.text, 'Te piden una foto del coche.');
+  assert.match(noticeHeader(final), /If you already told the user this answer, say nothing/);
+  assert.match(noticeHeader(final, { name: 'Ana' }), /If you already told the user this answer in this call, say nothing at all/);
+});
+
+test('progress read with a tool is not said again', async () => {
+  const h = harness();
+  h.watch.add({ threadId: 't1', project: 'p', runId: RUN });
+  h.respond(thread('running', RUN, [{ text: 'Busco el correo.' }]));
+  h.at(2000); await h.watch.tick(true);
+  h.watch.markRead('t1');
+  h.at(20_000); await h.watch.tick(true);
+  assert.deepEqual(h.notices.map(n => n.kind), [], 'the progress line was in the read');
+});
+
 test('every notice header fits one append', () => {
   const long = 'Ñandú áéíóú '.repeat(40);
-  for (const kind of ['progress', 'working', 'finished', 'failed', 'stopped'] as const) for (const quiet of [false, true])
-    assert.ok(Buffer.byteLength(noticeHeader({ kind, threadId: 't', title: long, project: long, minutes: 12, quiet })) <= APPEND_BYTES, kind);
+  for (const kind of ['progress', 'working', 'finished', 'failed', 'stopped'] as const) for (const quiet of [false, true]) for (const readNearEnd of [false, true])
+    assert.ok(Buffer.byteLength(noticeHeader({ kind, threadId: 't', title: long, project: long, minutes: 12, quiet, readNearEnd })) <= APPEND_BYTES, kind);
 });
 
 const PREV = 'run:prev', NEXT = 'run:next';

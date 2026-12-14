@@ -11,6 +11,9 @@ export interface ThreadNotice {
   link?: string | null; text?: string; minutes?: number;
   // Already read with a tool after it ended: context only, not to be spoken.
   quiet?: boolean;
+  // Read with a tool after its end was seen but before it was spoken: the
+  // voice may already have said it, so it is told not to repeat it.
+  readNearEnd?: boolean;
   // text is the agent's terminal screen, not its answer alone (ScreenWatch).
   screen?: boolean;
 }
@@ -69,7 +72,13 @@ export class ThreadWatch {
     while (this.watches.size > this.maxWatches) this.watches.delete(this.watches.keys().next().value!);
   }
   // A tool read this thread: an end already seen is not announced again.
-  markRead(threadId: string) { const watch = this.watches.get(threadId); if (watch) watch.readAt = this.now(); }
+  // A progress line or an end that is still waiting to be spoken was in that read.
+  markRead(threadId: string) {
+    const watch = this.watches.get(threadId);
+    if (!watch) return;
+    watch.readAt = this.now(); watch.pendingProgress = undefined;
+    if (watch.final && !watch.final.quiet) watch.final.readNearEnd = true;
+  }
   // Only the conversation in use receives notices; older ones are discarded.
   retain(conversationId: string) { for (const [id, watch] of this.watches) if (watch.conversationId && watch.conversationId !== conversationId) this.watches.delete(id); }
   tick(active: boolean) {
@@ -139,10 +148,12 @@ export function noticeHeader(n: ThreadNotice, persona?: { name: string }) {
   if (persona) {
     const name = clip(persona.name, 60);
     if (n.quiet) return voiceNoteText('agentQuiet', { name });
+    if (n.readNearEnd) return voiceNoteText('agentReadNearEnd', { name });
     if (n.kind === 'working') return voiceNoteText('agentWorking', { name, minutes: n.minutes ?? 1 });
     return voiceNoteText(n.kind === 'progress' ? 'agentProgress' : n.kind === 'failed' ? 'agentFailed' : n.kind === 'stopped' ? 'agentStopped' : 'agentFinished', { name });
   }
   const where = `"${clip(n.title || 'untitled', 90)}"${n.project ? ` (${clip(n.project, 50)})` : ''}`;
+  if (n.readNearEnd) return `System notice: the T3 agent finished its turn in ${where}; you read that thread just as it ended. If you already told the user this answer, say nothing; otherwise report it now in a short summary.`;
   if (n.quiet) return `System notice: the T3 agent finished its turn in ${where} and you have read that thread since. Do not announce it again unless the user asks.`;
   if (n.kind === 'working') return `System notice: the T3 agent is still working in ${where}; it has been about ${n.minutes} min and there are no new messages. If the user is not speaking, tell them in one very short sentence so they know it is still going.`;
   if (n.kind === 'progress') return `System notice: the T3 agent is still working in ${where}. If the user is not speaking, report this progress in one or two natural sentences, without reading it literally or saying it has finished.`;
