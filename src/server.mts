@@ -105,7 +105,9 @@ function createRuntime(adapter: Ade, backend: string, pinned?: AgentConfig): Run
   const deliver = (notice: ThreadNotice) => notice.conversationId !== store.conversation(backend).id || engines(runtime).some(e => e.threadNotice(notice));
   const readThread = adapter.readThread;
   runtime.watch = readThread && adapter.capabilities.readThreadMessages ? new ThreadWatch({
-    read: threadId => readThread(['thread', 'show', threadId, '--messages', '4'], { timeout: 8000 }) as Promise<T3Response>, deliver
+    read: threadId => readThread(['thread', 'show', threadId, '--messages', '4'], { timeout: 8000 }) as Promise<T3Response>, deliver,
+    // In agent mode the user hears its work as it goes, so progress is said more often.
+    ...(pinned ? { progressEveryMs: 20_000 } : {})
   }) : pinned?.ade === 'orca' ? new ScreenWatch({ read: orcaScreenReader(), deliver }) : null;
   // The agent's project name is known from Settings before any ADE read.
   const snapshot = () => pinned && agentProject ? { ...context.snapshot, projects: [...context.snapshot.projects, { ...agentProject, path: '', documents: [], activeTerminals: 0 }] } : context.snapshot;

@@ -53,7 +53,7 @@ export function voiceLanguageText(key: VoiceLanguageText, vars: Vars = {}) {
 // system role (Gemini Live), the result of a tool call the provider cancelled
 // or that finished while the connection was renewed, and an agent's message in a notice.
 export type VoiceNote = 'greeting' | 'note' | 'cancelled' | 'reconnected' | 'abandoned' | 'agentMessage'
-  | 'agentFinished' | 'agentFailed' | 'agentStopped' | 'agentProgress' | 'agentWorking' | 'agentQuiet' | 'agentAnswer' | 'agentScreen';
+  | 'agentFinished' | 'agentFailed' | 'agentStopped' | 'agentProgress' | 'agentWorking' | 'agentQuiet' | 'agentReadNearEnd' | 'agentAnswer' | 'agentScreen';
 let voiceNotes: Record<VoiceNote, string> | undefined;
 export function voiceNoteText(key: VoiceNote, vars: Vars = {}) {
   voiceNotes ??= json<Record<VoiceNote, string>>('voice_notes.json');

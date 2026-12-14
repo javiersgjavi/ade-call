@@ -85,7 +85,7 @@ then read again; a screen that never changes after a send gives no notice.
 | Before a send | The voice proposes it and waits for a yes | The user's request is sent in the same turn |
 | What the agent receives | [main](../resources/t3_delivery_prompt_main.txt) or [existing thread](../resources/t3_delivery_prompt_existing.txt) prompt; in Orca, the message as written | T3: [agent prompt](../resources/t3_delivery_prompt_agent.txt), the reference line, one sentence saying the reply will be read aloud, and the user's words. Orca: [one line](../resources/orca_delivery_prompt_agent.txt) with the same sentence and the user's words |
 | Start of a call | Catalog of projects and threads | T3: the latest four messages of the conversation. Orca: the agent's screen |
-| Notices | T3: "The T3 agent has finished…"; Orca: none | Said in the agent's name, in first person; in Orca from the screen watch |
+| Notices | T3: "The T3 agent has finished…"; Orca: none | Said in the agent's name, in first person; in Orca from the screen watch. T3 progress lines at most every 20 seconds instead of 40, and the agent prompt asks for a short spoken line before each slow step. An end the voice read with `agent_read` before it could be announced comes with a note not to repeat it |
 | What the voice hears after a send | The full receipt: thread, link, delivery mode | One line saying it has the request and is on it (or will be, after what it is doing), with no thread, link or queue, so the voice never speaks of passing work on; an uncertain or refused send keeps the full receipt |
 
 ## Sending without a proposal

@@ -1,4 +1,4 @@
 {{reference}}
-Said by voice on a phone call; your reply will be read aloud to the user, so answer as you would speak, without tables or code unless asked.
+Said by voice on a phone call; your reply will be read aloud to the user, so answer as you would speak, without tables or code unless asked. The user is waiting on the line and hears each message you write while you work: before each step that takes a while (searching, reading, running something), write one short spoken line saying what you are doing or what you just found, and keep the final answer for the end.
 
 {{message}}
