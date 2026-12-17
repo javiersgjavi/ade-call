@@ -111,6 +111,13 @@ queues it as the next one, and in Orca it is typed into the agent's terminal, wh
 the agent takes it as its next input. Either way the agent may finish its current
 step first. The voice says so if asked.
 
+## Uncertain T3 deliveries
+
+With an explicit `threadId`, an uncertain send to another known thread stays
+in the journal without blocking this agent. Only T3 mode can check that other
+thread. A send to this conversation or an unknown destination still blocks
+the agent. See [delivery safety](delivery-safety.md#uncertain-deliveries).
+
 ## Limits
 
 - In T3, the conversation is one thread. If it is archived, sends fail until

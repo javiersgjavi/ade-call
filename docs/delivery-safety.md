@@ -127,8 +127,15 @@ anything is created (for example a project without a default model): it is
 `rejected` and blocks nothing ([T3](t3.md#main-thread)). The server never retries
 it. The row stays `unknown`, the model is told "Delivery not confirmed: it may
 have happened. Do not repeat it", and the project is blocked: while any row of
-that project is `pending` or `unknown`, every new send to it is refused with
+that project is `pending` or `unknown`, messenger mode refuses every new send to it with
 an error saying when and where the earlier send went and how to check it.
+
+A T3 agent pinned to an explicit thread can only read and send there. Its send
+and release tools ignore rows known to target a different thread. Those rows
+remain uncertain and still block messenger mode. An unknown destination
+(such as an unconfirmed thread creation) still blocks the pinned agent and
+must be checked in T3 mode. Agents without an explicit thread keep the
+project-wide rule.
 
 ```mermaid
 stateDiagram-v2
