@@ -21,21 +21,18 @@ import { errorText, orcaAgentPrompt, toolSchema } from '../resources.mjs';
 const usable = (t: Terminal) => hasAgent(t) && t.connected !== false && t.writable !== false && !t.orphaned;
 
 export function orcaAgentTools(agent: AgentConfig, { run = orca, cache = new OrcaReadCache({ run }), state }: { run?: OrcaRun; cache?: OrcaReadCache; state?: string } = {}): DirectTool[] {
-  const [, , sendTool, startTool] = orcaTools({ run, ...(state ? { state } : {}) });
   type Execute = (id: string, params: unknown, signal?: AbortSignal) => Promise<{ details: Record<string, unknown> }>;
-  const send = sendTool.execute as Execute, start = startTool.execute as Execute;
   const reader = readTerminalTool(cache);
   // The terminal this installation last talked to wins while it lives; then
   // one of the configured provider; then any agent of the workspace.
   let last: string | undefined;
-  async function terminal(signal?: AbortSignal, fresh = false) {
-    const data = fresh ? await cache.fresh(signal) : await cache.overview(signal);
-    const own = data.terminals.filter(t => t.worktreeId === agent.worktreeId && usable(t));
+  function terminal(terminals: Terminal[]) {
+    const own = terminals.filter(t => t.worktreeId === agent.worktreeId && usable(t));
     return own.find(t => t.handle === last) || own.find(t => agent.provider && t.agent === agent.provider) || own[0];
   }
   const read: DirectTool = { name: 'agent_read', ...toolSchema('agent_read', { max: 400, default: READ_DEFAULT }, '_agent_orca'),
     async execute(params, context) {
-      const found = await terminal(context.signal);
+      const found = terminal((await cache.overview(context.signal)).terminals);
       if (!found) return { text: errorText(agent.provider ? 'agent.orca_idle_start' : 'agent.orca_idle_none') };
       if (params.output !== undefined && typeof params.output !== 'boolean') throw new Error(errorText('orca.read.invalid_screen'));
       context.state.remember(found.handle);
@@ -50,8 +47,11 @@ export function orcaAgentTools(agent: AgentConfig, { run = orca, cache = new Orc
     },
     async execute(params, { requestId, signal, state: session }) {
       // A fresh listing: never type into a terminal that has just gone.
-      let found: Terminal | undefined;
-      try { found = await terminal(signal, true); } catch (error) { throw new NotDispatchedError(String((error as Error)?.message || error)); }
+      let terminals: Terminal[];
+      try { terminals = (await cache.fresh(signal)).terminals; } catch (error) { throw new NotDispatchedError(String((error as Error)?.message || error)); }
+      const found = terminal(terminals);
+      const [, , sendTool, startTool] = orcaTools({ run, ...(state ? { state } : {}) }, { worktreeId: agent.worktreeId!, terminals });
+      const send = sendTool.execute as Execute, start = startTool.execute as Execute;
       if (!found && !agent.provider) throw new NotDispatchedError(errorText('agent.orca_no_agent'));
       const message = orcaAgentPrompt({ message: String(params.message) });
       try {
@@ -72,11 +72,12 @@ export function orcaAgentTools(agent: AgentConfig, { run = orca, cache = new Orc
     } };
   const release: DirectTool = { name: 'agent_release_uncertain', ...toolSchema('agent_release_uncertain'),
     sends: true, keepsAuthorization: true,
-    async execute(_params, { requestId, state: session }) {
+    async execute(_params, { requestId, signal, state: session }) {
       let text: string;
       try {
+        const { terminals } = await cache.fresh(signal);
         const journal = new OrcaDispatch(state || orcaState());
-        try { text = journal.release(agent.projectId, requestId, (handle, since) => (session.checked.get(handle) ?? -1) >= since); }
+        try { text = journal.release(agent.projectId, requestId, (handle, since) => (session.checked.get(handle) ?? -1) >= since, { worktreeId: agent.worktreeId!, terminals }); }
         finally { journal.close(); }
       } catch (error) {
         if (error instanceof NotDispatchedError) { error.message = session.shortenKnown(error.message); throw error; }

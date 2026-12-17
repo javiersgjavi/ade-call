@@ -130,12 +130,13 @@ have happened. Do not repeat it", and the project is blocked: while any row of
 that project is `pending` or `unknown`, messenger mode refuses every new send to it with
 an error saying when and where the earlier send went and how to check it.
 
-A T3 agent pinned to an explicit thread can only read and send there. Its send
-and release tools ignore rows known to target a different thread. Those rows
-remain uncertain and still block messenger mode. An unknown destination
-(such as an unconfirmed thread creation) still blocks the pinned agent and
-must be checked in T3 mode. Agents without an explicit thread keep the
-project-wide rule.
+In agent mode, sends and releases ignore uncertain operations known to belong
+to a different T3 thread or Orca workspace. Those operations remain uncertain
+and still block messenger mode. T3 uses the configured thread or the registered
+main. Before creating a main, a known existing thread is a different destination.
+Orca uses the workspace in a launch or a fresh terminal listing for a send.
+An unknown destination (such as an unconfirmed thread creation or a missing
+terminal) still blocks the agent and must be checked in messenger mode.
 
 ```mermaid
 stateDiagram-v2

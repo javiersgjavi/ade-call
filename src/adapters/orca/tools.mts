@@ -1,6 +1,6 @@
 import type { Project, Terminal, ToolDefinition, Workspace } from '../../shared/contracts.mjs';
 import { overview, orca, orcaProjects } from './client.mjs';
-import { OrcaDispatch } from './dispatch.mjs';
+import { OrcaDispatch, type AgentWorkspace } from './dispatch.mjs';
 import { NotDispatchedError } from '../../shared/contracts.mjs';
 import { formatOrcaList, formatOrcaReceipt, formatTerminalRead, redact } from './format.mjs';
 import { join } from 'node:path';
@@ -38,7 +38,7 @@ export function searchNames(queries: string[], projects: Project[], workspaces: 
 // Orca's journal directory inside ADE Call's private state.
 export const orcaState = () => join(process.env.ADE_CALL_STATE || join(homedir(), '.local/share/ade-call'), 'ades', 'orca');
 export function orcaTools({ run = orca, readOverview = (signal?: AbortSignal) => overview(run, { signal }),
-  state = orcaState() } = {}): ToolDefinition<'orca_list_projects' | 'orca_read_terminal' | 'orca_send_message' | 'orca_start_agent'>[] {
+  state = orcaState() } = {}, pinned?: AgentWorkspace): ToolDefinition<'orca_list_projects' | 'orca_read_terminal' | 'orca_send_message' | 'orca_start_agent'>[] {
   async function target(projectId: string, worktreeId?: string | null, terminal?: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (!valid(projectId)) throw Error(errorText('orca.target.missing_project_id'));
@@ -48,7 +48,7 @@ export function orcaTools({ run = orca, readOverview = (signal?: AbortSignal) =>
     const t = terminal ? data.terminals.find(t => t.handle === terminal) : null;
     if (terminal && !t) throw Error(errorText('orca.target.terminal_gone', { terminal }));
     const workspace = data.workspaces.find(w => w.id === (t?.worktreeId || worktreeId) && w.projectId === projectId);
-    if (!workspace) throw Error(terminal ? errorText('orca.target.terminal_other_project', { terminal, projectId })
+    if (!workspace || (pinned && workspace.id !== pinned.worktreeId)) throw Error(terminal ? errorText('orca.target.terminal_other_project', { terminal, projectId })
       : errorText('orca.target.unknown_workspace', { worktreeId: String(worktreeId), projectId }));
     return { workspace, terminal: t };
   }
@@ -56,7 +56,7 @@ export function orcaTools({ run = orca, readOverview = (signal?: AbortSignal) =>
     let journal: OrcaDispatch;
     try { journal = new OrcaDispatch(state); } catch (error) { throw new NotDispatchedError(errorText('send.journal_unavailable', { code: (error as { code?: string })?.code || 'cause without a code' })); }
     // details.receipt lets the direct tools word the receipt for the voice.
-    try { const receipt = await journal.dispatch(requestId, projectId, payload, preflight, mutate, signal); return { ...result(formatOrcaReceipt(receipt)), details: { receipt } }; }
+    try { const receipt = await journal.dispatch(requestId, projectId, payload, preflight, mutate, signal, pinned); return { ...result(formatOrcaReceipt(receipt)), details: { receipt } }; }
     finally { journal.close(); }
   }
   // The direct Orca ADE (src/direct/orca.mts) offers its own descriptions; these

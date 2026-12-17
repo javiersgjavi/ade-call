@@ -82,10 +82,10 @@ export class T3Coordinator {
   inFlight(row: DispatchRow) { return row.status === 'pending' && row.owner === this.owner; }
   // A pinned agent cannot inspect or release another conversation's send.
   // Keep the project-wide guard when the earlier destination is unknown.
-  blocking(projectId: string, pinned?: string) {
+  blocking(projectId: string, pinned?: string | null) {
     return this.db.prepare(`SELECT * FROM dispatches WHERE projectId=? AND ${UNCERTAIN}
-      AND (? IS NULL OR COALESCE(targetThread,target) IS NULL OR COALESCE(targetThread,target)=?)
-      ORDER BY rowid DESC`).get(projectId, pinned ?? null, pinned ?? null) as unknown as DispatchRow | undefined;
+      AND (? = 1 OR COALESCE(targetThread,target) IS NULL OR COALESCE(targetThread,target)=?)
+      ORDER BY rowid DESC`).get(projectId, Number(pinned === undefined), pinned ?? null) as unknown as DispatchRow | undefined;
   }
   // Errors before the CLI send is attempted are NotDispatchedError: nothing
   // reached T3. Later ones may have delivered and stay uncertain.
@@ -118,11 +118,12 @@ export class T3Coordinator {
       }
       // Cleared by a read that finds its reference, by t3_release_uncertain, or
       // (never attempted) automatically: see docs/t3.md ("Uncertain deliveries").
-      const pinned = delivery === 'agent' ? threadId : undefined;
+      // null means the agent would create a new main, undefined is messenger mode.
+      const pinned = delivery === 'agent' ? threadId ?? this.mainThread(projectId) : undefined;
       const blocking = this.blocking(projectId, pinned);
       if (blocking) {
         const e = earlier(blocking, this.now());
-        if (pinned) {
+        if (pinned !== undefined) {
           if (!e.thread) throw new Error(errorText('agent.unknown_destination'));
           throw new Error(errorText(this.inFlight(blocking) ? 'agent.in_flight' : 'agent.blocked'));
         }
@@ -244,22 +245,22 @@ export class T3Coordinator {
   // and new sends are allowed again. Nothing is sent. The row keeps its
   // request ID, so that same send is never repeated. read(threadId, since)
   // says whether this session read that thread after the send.
-  release(projectId: string, requestId: string, read: (threadId: string, since: number) => boolean, pinned?: string) {
+  release(projectId: string, requestId: string, read: (threadId: string, since: number) => boolean, pinned?: string | null) {
     if (typeof projectId !== 'string' || !projectId.trim()) throw new NotDispatchedError(errorText('release.missing_project_id'));
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.releaseStale();
       const row = this.blocking(projectId, pinned);
-      if (!row) { this.db.exec('COMMIT'); return errorText(pinned ? 'agent.not_blocked' : 't3.release.not_blocked'); }
+      if (!row) { this.db.exec('COMMIT'); return errorText(pinned !== undefined ? 'agent.not_blocked' : 't3.release.not_blocked'); }
       const e = earlier(row, this.now());
-      if (pinned && !e.thread) throw new NotDispatchedError(errorText('agent.unknown_destination'));
+      if (pinned !== undefined && !e.thread) throw new NotDispatchedError(errorText('agent.unknown_destination'));
       if (this.inFlight(row)) throw new NotDispatchedError(errorText('release.in_flight', { when: e.when, where: e.where }));
-      if (e.thread && !read(e.thread, row.createdAt)) throw new NotDispatchedError(pinned
+      if (e.thread && !read(e.thread, row.createdAt)) throw new NotDispatchedError(pinned !== undefined
         ? errorText('agent.unread') : errorText('t3.release.unread', { thread: named(e.thread, row.targetTitle) }));
       this.db.prepare("UPDATE dispatches SET status='released', receipt=? WHERE requestId=?").run(JSON.stringify({ status: 'released', reason: 'user_decision', by: requestId, at: this.now() }), row.requestId);
       const more = this.blocking(projectId, pinned);
       this.db.exec('COMMIT');
-      if (pinned) return errorText(more ? 'agent.release_more' : 'agent.released');
+      if (pinned !== undefined) return errorText(more ? 'agent.release_more' : 'agent.released');
       return errorText('t3.release.done', { when: e.when, where: e.where, next: errorText(more ? 't3.release.more' : 't3.release.open') });
     } catch (error) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw error; }
   }

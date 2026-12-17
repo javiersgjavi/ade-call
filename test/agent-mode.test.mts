@@ -207,3 +207,22 @@ test('a pinned agent cannot bypass or release an uncertain thread creation', asy
     assert.equal(c.blocking(PROJECT)?.requestId, request.requestId);
   } finally { c.close(); s.cleanup(); }
 });
+
+test('the default T3 agent can create and reuse its main while another thread remains uncertain', async () => {
+  const s = setup({ projectId: PROJECT }, { 't-other': { projectId: PROJECT, title: 'Other' } });
+  const c = new T3Coordinator(s.state, async args => {
+    if (args[1] === 'send') throw Error('timeout');
+    return s.fake.run(args);
+  }, { projects });
+  try {
+    await assert.rejects(c.dispatch({ projectId: PROJECT, project: 'Asistente', message: 'Old', requestId: 'voice:test:old', threadId: 't-other' }), /timeout/);
+    const session = new DirectSession(s.ade);
+    for (const id of ['first', 'second']) {
+      session.remember('user', id);
+      const sent = await session.run(call('agent_send', { message: id }, id), { requestId: 'voice:test:' + id, signal: AbortSignal.timeout(2000) });
+      assert.equal(sent?.delivered?.threadId, 't-nuevo-1', sent?.output);
+    }
+    assert.equal(c.blocking(PROJECT)?.requestId, 'voice:test:old');
+    assert.equal(s.fake.started, 1);
+  } finally { c.close(); s.cleanup(); }
+});

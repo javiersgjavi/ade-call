@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OrcaResponse } from '../src/shared/contracts.mjs';
+import { OrcaDispatch } from '../src/adapters/orca/dispatch.mjs';
 import { OrcaReadCache } from '../src/direct/orca.mjs';
 import { orcaAgentAde, orcaScreenReader } from '../src/direct/orca-agent.mjs';
 import { agentConfig } from '../src/direct/agent.mjs';
@@ -39,7 +40,7 @@ function setup(agent: Record<string, unknown>, terminals: Record<string, unknown
   const fake = fakeOrca(terminals), state = mkdtempSync(join(tmpdir(), 'agent-orca-'));
   const run = (args: string[]) => fake.run(args);
   const ade = orcaAgentAde(agentConfig({ ade: 'orca', projectId: P, worktreeId: W, ...agent })!, { snapshot: () => ({ projects: [{ id: P, name: 'Asistente' }], threads: [] }) as never, run, cache: new OrcaReadCache({ run }), state });
-  return { fake, ade, cleanup: () => rmSync(state, { recursive: true, force: true }) };
+  return { fake, ade, state, cleanup: () => rmSync(state, { recursive: true, force: true }) };
 }
 const call = (name: string, args: Record<string, unknown>, id: string) => ({ name, call_id: id, arguments: JSON.stringify(args) });
 const opts = (id: string) => ({ requestId: `voice:call:${id}`, signal: AbortSignal.timeout(2000) });
@@ -148,4 +149,30 @@ test('an answer the voice has already read is delivered as quiet', async () => {
   now = 4000; watch.markRead('t');
   now = 6000; await watch.tick(true);
   assert.equal(notices[0].quiet, true);
+});
+
+test('Orca agent isolates other workspaces but keeps uncertain local and missing terminals blocked', async () => {
+  for (const [payload, allowed] of [
+    [{ kind: 'send', terminal: 'term_other_3' }, true],
+    [{ kind: 'launch', worktreeId: OTHER }, true],
+    [{ kind: 'send', terminal: 'term_missing_2' }, false],
+    [{ kind: 'send', terminal: 'term_claude_1' }, false],
+    [{ kind: 'launch', worktreeId: W }, false],
+  ] as const) {
+    const s = setup({}, [live('term_other_3', 'claude', OTHER), live('term_claude_1', 'claude')]);
+    const journal = new OrcaDispatch(s.state);
+    try {
+      await assert.rejects(journal.dispatch('voice:call:old', P, payload, async () => {}, async () => { throw Error('timeout'); }));
+      const session = new DirectSession(s.ade);
+      session.remember('user', 'Check my mail');
+      const sent = await session.run(call('agent_send', { message: 'Check my mail' }, 'new'), opts('new'));
+      assert.equal(sent?.status, allowed ? 'completed' : 'error', sent?.output);
+      assert.equal(mutations(s.fake.calls).length, allowed ? 1 : 0);
+      if (allowed || ('terminal' in payload && payload.terminal === 'term_missing_2')) {
+        session.remember('user', 'Release this one');
+        await session.run(call('agent_release_uncertain', {}, 'release'), opts('release'));
+      }
+      assert.equal(journal.blocking(P)?.id, 'voice:call:old');
+    } finally { journal.close(); s.cleanup(); }
+  }
 });
