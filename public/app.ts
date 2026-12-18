@@ -146,7 +146,28 @@ function adeOption(ade: { id: string; name: string; theme?: string; agent?: bool
 function renderAdes(list: { id: string; name: string; theme?: string; agent?: boolean }[]) {
   // The agent entry is redrawn: its name and ADE can change in Settings.
   const known = new Map(adeOptions().map(option => [option.dataset.ade, option]));
-  adeSwitch.replaceChildren(...list.map(ade => (!ade.agent && known.get(ade.id)) || adeOption(ade))); markAde();
+  adeSwitch.replaceChildren(...list.map(ade => (!ade.agent && known.get(ade.id)) || adeOption(ade))); markAde(); observeAdeOptions();
+}
+// Measure the rendered text, including font changes and translated labels.
+// The compact label stays at its natural width so it can return on resize.
+function fitAdeOption(option: HTMLElement) {
+  const name = option.querySelector<HTMLElement>('.ade-name')!;
+  const logo = option.querySelector<HTMLElement>('.ade-logo')!;
+  const style = getComputedStyle(option);
+  const needed = name.getBoundingClientRect().width + logo.getBoundingClientRect().width
+    + parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  option.classList.toggle('icon-only', needed > option.getBoundingClientRect().width);
+}
+const optionObserver = new ResizeObserver(() => adeOptions().forEach(fitAdeOption));
+function observeAdeOptions() {
+  optionObserver.disconnect();
+  const hasAgent = adeSwitch.querySelector('.ade-agent');
+  for (const option of adeOptions()) {
+    option.classList.remove('icon-only');
+    if (!hasAgent) continue;
+    optionObserver.observe(option);
+    optionObserver.observe(option.querySelector('.ade-name')!);
+  }
 }
 // Palette and thumb only animate during an explicit switch, never on first paint.
 function applyAde(animate: boolean) {
