@@ -84,9 +84,9 @@ test('ADE switch marks one option, slides to it and is rebuilt from the server l
   const option = (id: string, name: string) => { const n = new Node('button'); n.dataset.ade = id; n.attrs.role = 'radio'; n.textContent = name; return n; };
   const adeSwitch = new Node('div'); adeSwitch.children = [option('t3', 'T3'), option('orca', 'Orca')];
   const root = { dataset: {} as Record<string, string> };
-  const scope = { adeSwitch, backend: 'orca', document: { documentElement: root, getElementById: () => null, createElementNS: () => new Node('svg') },
+  const scope = { adeSwitch, observeAdeOptions() {}, backend: 'orca', document: { documentElement: root, getElementById: () => null, createElementNS: () => new Node('svg') },
     el: (tag: string, cls?: string, text?: string) => Object.assign(new Node(tag), { className: cls, textContent: text }) };
-  runInNewContext('const adeOptions = () => [...adeSwitch.querySelectorAll()];\n' + app.slice(app.indexOf('function markAde('), app.indexOf('// Palette and thumb')) + app.slice(app.indexOf('function icon('), app.indexOf('function safeLink(')), scope);
+  runInNewContext('const adeOptions = () => [...adeSwitch.querySelectorAll()];\n' + app.slice(app.indexOf('function markAde('), app.indexOf('function fitAdeOption(')) + app.slice(app.indexOf('function icon('), app.indexOf('function safeLink(')), scope);
   (scope as typeof scope & { markAde(): void }).markAde();
   assert.deepEqual(adeSwitch.children.map(n => [n.attrs['aria-checked'], n.tabIndex]), [['false', -1], ['true', 0]]);
   assert.equal(adeSwitch.props['--ade-index'], '1'); assert.equal(adeSwitch.props['--ade-count'], '2');
@@ -602,4 +602,21 @@ test('first-visit tour: shown once, skippable, repeatable from Settings and plac
   assert.match(html, /<div class="tour-text" aria-live="polite">/, 'each step is announced');
   assert.match(readFileSync(new URL('../src/server.mjs', import.meta.url), 'utf8'), /'tour'/, 'the module is served');
   assert.equal(t('tour.count', { current: 2, total: 7 }), '2 of 7');
+});
+
+test('the switch keeps a fitting name, falls back to the icon and restores the name when space returns', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const scope = { getComputedStyle: () => ({ paddingLeft: '3px', paddingRight: '3px', columnGap: '4px' }) };
+  const fit = runInNewContext(app.slice(app.indexOf('function fitAdeOption('), app.indexOf('const optionObserver')) + 'fitAdeOption', scope);
+  let width = 72, label = 40, compact = false;
+  const option = {
+    querySelector: (selector: string) => ({ getBoundingClientRect: () => ({ width: selector === '.ade-logo' ? 22 : label }) }),
+    getBoundingClientRect: () => ({ width }),
+    classList: { toggle(key: string, value: boolean) { assert.equal(key, 'icon-only'); compact = value; } },
+  };
+  fit(option); assert.equal(compact, false);
+  width = 71; fit(option); assert.equal(compact, true);
+  width = 100; fit(option); assert.equal(compact, false);
+  label = 400; fit(option); assert.equal(compact, true);
+  assert.match(css, /#voice-agent [^{]*\{[^}]*overflow-wrap: anywhere/);
 });
