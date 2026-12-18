@@ -774,6 +774,13 @@ audio { display: block; width: 100%; max-width: 320px; height: 40px; margin: 14p
   .state-word { font-size: 26px; }
 }
 
+@media (max-width: 319px) {
+  .topbar:has(.ade-agent) .brand { display: none; }
+}
+@media (min-width: 600px) and (max-width: 899px) {
+  .ade-switch:has(.ade-agent) { min-width: calc(44px * var(--ade-count) + 8px); }
+}
+
 /* ——— Tablet and desktop ——— */
 @media (min-width: 900px) {
   :root { --gutter: 24px; }
@@ -872,7 +879,7 @@ audio { display: block; width: 100%; max-width: 320px; height: 40px; margin: 14p
 /* ——— Settings ——— */
 /* The status pill is the only part of the top bar that gives way: it shrinks
    and ends in an ellipsis, so a long status never widens the page. */
-.topbar-end { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.topbar-end { max-width: 100%; flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .topbar-end .icon-btn { flex: none; margin-right: -12px; }
 .settings {
   width: min(560px, calc(100vw - 2 * var(--gutter)));
