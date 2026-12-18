@@ -127,8 +127,16 @@ anything is created (for example a project without a default model): it is
 `rejected` and blocks nothing ([T3](t3.md#main-thread)). The server never retries
 it. The row stays `unknown`, the model is told "Delivery not confirmed: it may
 have happened. Do not repeat it", and the project is blocked: while any row of
-that project is `pending` or `unknown`, every new send to it is refused with
+that project is `pending` or `unknown`, messenger mode refuses every new send to it with
 an error saying when and where the earlier send went and how to check it.
+
+In agent mode, sends and releases ignore uncertain operations known to belong
+to a different T3 thread or Orca workspace. Those operations remain uncertain
+and still block messenger mode. T3 uses the configured thread or the registered
+main. Before creating a main, a known existing thread is a different destination.
+Orca uses the workspace in a launch or a fresh terminal listing for a send.
+An unknown destination (such as an unconfirmed thread creation or a missing
+terminal) still blocks the agent and must be checked in messenger mode.
 
 ```mermaid
 stateDiagram-v2

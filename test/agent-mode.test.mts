@@ -161,3 +161,68 @@ test('notices in agent mode are said in the agent\'s name, in first person', () 
   assert.match(noticeText(notice), /the T3 agent has finished its turn/, 'messenger mode unchanged');
   assert.match(noticeText({ ...notice, kind: 'working', minutes: 3, text: undefined }, { name: 'Ana' }), /about 3 min/);
 });
+
+test('an uncertain messenger send elsewhere cannot trap a pinned agent or be released by it', async () => {
+  const s = setup({ projectId: PROJECT, threadId: 't-chat' }, {
+    't-chat': { projectId: PROJECT, title: 'Chat' }, 't-other': { projectId: PROJECT, title: 'Other' },
+  });
+  const c = new T3Coordinator(s.state, async args => {
+    if (args[1] === 'send' || args[1] === 'start') throw new Error('timeout');
+    return s.fake.run(args);
+  }, { projects });
+  try {
+    const request = { projectId: PROJECT, project: 'Asistente', message: 'First', requestId: 'voice:test:old', threadId: 't-other' };
+    await assert.rejects(c.dispatch(request), /timeout/);
+    const session = new DirectSession(s.ade);
+    session.remember('user', 'New question');
+    const run = (name: string, id: string) => session.run(call(name, { message: 'New question' }, id),
+      { requestId: 'voice:test:' + id, signal: AbortSignal.timeout(2000) });
+    assert.equal((await run('agent_send', 'new'))?.delivered?.threadId, 't-chat');
+    assert.equal(c.blocking(PROJECT)?.requestId, request.requestId);
+    await assert.rejects(c.dispatch({ ...request, threadId: 't-chat', requestId: 'voice:test:normal' }), /uncertain/);
+    session.remember('user', 'Let it go');
+    assert.match((await run('agent_release_uncertain', 'release'))!.output, /No uncertain request/);
+    assert.equal(c.blocking(PROJECT)?.requestId, request.requestId);
+    await assert.rejects(c.dispatch({ ...request, threadId: 't-chat', delivery: 'agent', requestId: 'voice:test:own' }), /timeout/);
+    const blocked = await run('agent_send', 'blocked');
+    assert.match(blocked!.output, /agent_read/);
+    assert.doesNotMatch(blocked!.output, /t3_read_thread/);
+    assert.match((await run('agent_release_uncertain', 'early'))!.output, /agent_read/);
+    await run('agent_read', 'read');
+    session.remember('user', 'Release this one');
+    assert.match((await run('agent_release_uncertain', 'own-release'))!.output, /Released for this conversation/);
+    assert.equal(c.blocking(PROJECT)?.requestId, request.requestId);
+    assert.equal(sends(s.fake.calls).length, 1);
+  } finally { c.close(); s.cleanup(); }
+});
+
+test('a pinned agent cannot bypass or release an uncertain thread creation', async () => {
+  const s = setup({ projectId: PROJECT, threadId: 't-chat' });
+  const c = new T3Coordinator(s.state, async () => { throw new Error('timeout'); }, { projects });
+  try {
+    const request = { projectId: PROJECT, project: 'Asistente', message: 'First', requestId: 'voice:test:start' };
+    await assert.rejects(c.dispatch(request), /timeout/);
+    await assert.rejects(c.dispatch({ ...request, threadId: 't-chat', requestId: 'voice:test:new', delivery: 'agent' }), /T3 mode/);
+    assert.throws(() => c.release(PROJECT, 'voice:test:release', () => true, 't-chat'), /T3 mode/);
+    assert.equal(c.blocking(PROJECT)?.requestId, request.requestId);
+  } finally { c.close(); s.cleanup(); }
+});
+
+test('the default T3 agent can create and reuse its main while another thread remains uncertain', async () => {
+  const s = setup({ projectId: PROJECT }, { 't-other': { projectId: PROJECT, title: 'Other' } });
+  const c = new T3Coordinator(s.state, async args => {
+    if (args[1] === 'send') throw Error('timeout');
+    return s.fake.run(args);
+  }, { projects });
+  try {
+    await assert.rejects(c.dispatch({ projectId: PROJECT, project: 'Asistente', message: 'Old', requestId: 'voice:test:old', threadId: 't-other' }), /timeout/);
+    const session = new DirectSession(s.ade);
+    for (const id of ['first', 'second']) {
+      session.remember('user', id);
+      const sent = await session.run(call('agent_send', { message: id }, id), { requestId: 'voice:test:' + id, signal: AbortSignal.timeout(2000) });
+      assert.equal(sent?.delivered?.threadId, 't-nuevo-1', sent?.output);
+    }
+    assert.equal(c.blocking(PROJECT)?.requestId, 'voice:test:old');
+    assert.equal(s.fake.started, 1);
+  } finally { c.close(); s.cleanup(); }
+});

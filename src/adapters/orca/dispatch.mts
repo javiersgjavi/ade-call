@@ -1,3 +1,4 @@
+import type { Terminal } from '../../shared/contracts.mjs';
 import { NotDispatchedError, PROCESS_ID, errorMessage } from '../../shared/contracts.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, chmodSync } from 'node:fs';
@@ -5,15 +6,19 @@ import { join } from 'node:path';
 import { ago } from '../../direct/text.mjs';
 import { errorText } from '../../resources.mjs';
 
+export interface AgentWorkspace { worktreeId: string; terminals: Terminal[] }
 interface Operation { id: string; project: string; payload: string; status: string; createdAt: number; receipt?: string | null; owner?: string; attempted?: number }
 // Where an earlier send or launch went, how long ago, and how to check it now.
 function earlier(row: Operation, now: number) {
   let payload: { kind?: string; terminal?: string; worktreeId?: string; agent?: string } = {};
   try { payload = JSON.parse(row.payload); } catch { /* Described without a target. */ }
   const when = `${ago(now - row.createdAt)} ago`;
-  if (payload.kind === 'launch' && payload.worktreeId) return { when, where: `to start a${payload.agent ? ` ${payload.agent}` : 'n'} agent in workspace ${payload.worktreeId}`, check: 'list the project now with orca_list_projects to see whether its terminal appeared' };
+  if (payload.kind === 'launch' && payload.worktreeId) return { when, worktreeId: payload.worktreeId, where: `to start a${payload.agent ? ` ${payload.agent}` : 'n'} agent in workspace ${payload.worktreeId}`, check: 'list the project now with orca_list_projects to see whether its terminal appeared' };
   if (payload.terminal) return { when, where: `to terminal ${payload.terminal}`, terminal: payload.terminal, check: 'read that terminal now with orca_read_terminal' };
   return { when, where: 'to a destination the journal does not identify', check: 'list the project now with orca_list_projects and read its terminals' };
+}
+function destination(e: ReturnType<typeof earlier>, agent: AgentWorkspace) {
+  return e.worktreeId ?? agent.terminals.find(t => t.handle === e.terminal)?.worktreeId;
 }
 const UNCERTAIN = "status IN ('pending','unknown')";
 
@@ -39,11 +44,18 @@ export class OrcaDispatch {
     this.db.prepare("UPDATE operations SET status='released', receipt=? WHERE status='pending' AND attempted=0 AND owner<>?")
       .run(JSON.stringify({ status: 'released', reason: 'not_attempted', at: this.now() }), this.owner);
   }
-  blocking(project: string) {
-    return this.db.prepare(`SELECT * FROM operations WHERE project=? AND ${UNCERTAIN} ORDER BY rowid DESC`).get(project) as unknown as Operation | undefined;
+  // A launch names its workspace. For sends use the fresh terminal listing.
+  // Missing terminals cannot prove a different destination, so keep the block.
+  blocking(project: string, agent?: AgentWorkspace) {
+    const rows = this.db.prepare(`SELECT * FROM operations WHERE project=? AND ${UNCERTAIN} ORDER BY rowid DESC`).all(project) as unknown as Operation[];
+    return rows.find(row => {
+      if (!agent) return true;
+      const workspace = destination(earlier(row, this.now()), agent);
+      return !workspace || workspace === agent.worktreeId;
+    });
   }
   // Errors before the mutating CLI call are NotDispatchedError: nothing reached Orca.
-  async dispatch(id: string | null, project: string, payload: unknown, preflight: () => Promise<unknown>, mutate: () => Promise<Record<string, unknown>>, signal?: AbortSignal) {
+  async dispatch(id: string | null, project: string, payload: unknown, preflight: () => Promise<unknown>, mutate: () => Promise<Record<string, unknown>>, signal?: AbortSignal, agent?: AgentWorkspace) {
     try { signal?.throwIfAborted(); } catch (error) { throw new NotDispatchedError(errorMessage(error)); }
     if (typeof id !== 'string' || !/^[a-zA-Z0-9:_-]{8,180}$/.test(id)) throw new NotDispatchedError(errorText('send.missing_request_id'));
     const encoded = JSON.stringify(payload);
@@ -61,9 +73,15 @@ export class OrcaDispatch {
         }
         this.db.exec('COMMIT'); return JSON.parse(previous.receipt as string) as Record<string, unknown>;
       }
-      const blocking = this.blocking(project);
+      const blocking = this.blocking(project, agent);
       if (blocking) {
         const e = earlier(blocking, this.now());
+        if (agent) {
+          if (blocking.status === 'pending' && blocking.owner === this.owner) throw Error(errorText('agent.in_flight'));
+          if (!destination(e, agent))
+            throw Error(errorText('agent.orca_unknown_destination'));
+          throw Error(errorText('agent.blocked'));
+        }
         throw Error(blocking.status === 'pending' && blocking.owner === this.owner
           ? errorText('orca.send.in_flight', { when: e.when, where: e.where, check: e.check })
           : errorText('orca.send.blocked', { when: e.when, where: e.where, Check: e.check[0].toUpperCase() + e.check.slice(1) }));
@@ -95,18 +113,21 @@ export class OrcaDispatch {
   // project becomes 'released' (not accepted) and new sends are allowed.
   // Nothing is sent; that request ID is never sent again. read(terminal,
   // since) says whether this session read that terminal after the send.
-  release(project: string, requestId: string, read: (terminal: string, since: number) => boolean) {
+  release(project: string, requestId: string, read: (terminal: string, since: number) => boolean, agent?: AgentWorkspace) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.releaseStale();
-      const row = this.blocking(project);
-      if (!row) { this.db.exec('COMMIT'); return 'NOT BLOCKED: no uncertain send is blocking this project. Nothing was changed or sent.'; }
+      const row = this.blocking(project, agent);
+      if (!row) { this.db.exec('COMMIT'); return agent ? errorText('agent.not_blocked') : 'NOT BLOCKED: no uncertain send is blocking this project. Nothing was changed or sent.'; }
       const e = earlier(row, this.now());
+      if (agent && !destination(e, agent))
+        throw new NotDispatchedError(errorText('agent.orca_unknown_destination'));
       if (row.status === 'pending' && row.owner === this.owner) throw new NotDispatchedError(errorText('release.in_flight', { when: e.when, where: e.where }));
-      if (e.terminal && !read(e.terminal, row.createdAt)) throw new NotDispatchedError(errorText('orca.release.unread', { terminal: e.terminal }));
+      if (e.terminal && !read(e.terminal, row.createdAt)) throw new NotDispatchedError(agent ? errorText('agent.unread') : errorText('orca.release.unread', { terminal: e.terminal }));
       this.db.prepare("UPDATE operations SET status='released', receipt=? WHERE id=?").run(JSON.stringify({ status: 'released', reason: 'user_decision', by: requestId, at: this.now() }), row.id);
-      const more = this.blocking(project);
+      const more = this.blocking(project, agent);
       this.db.exec('COMMIT');
+      if (agent) return errorText(more ? 'agent.release_more' : 'agent.released');
       return `RELEASED: the uncertain send (${e.when}, ${e.where}) stays unchecked, released by the user's decision. Nothing was sent. ${more ? 'Another uncertain send remains in this project: check it too.' : 'The project accepts sends again: if the user asked to resend it, do so with the request they accepted.'}`;
     } catch (error) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw error; }
   }

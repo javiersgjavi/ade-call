@@ -76,7 +76,7 @@ export function t3AgentTools(agent: AgentConfig, options: AgentToolOptions = {},
       let text: string;
       try {
         const c = journal();
-        try { text = c.release(agent.projectId, requestId, (threadId, since) => (state.checked.get(threadId) ?? -1) >= since); }
+        try { text = c.release(agent.projectId, requestId, (threadId, since) => (state.checked.get(threadId) ?? -1) >= since, agent.threadId ?? c.mainThread(agent.projectId)); }
         finally { c.close(); }
       } catch (error) {
         throw error instanceof NotDispatchedError ? shortenError(error, state) : new NotDispatchedError(errorText('release.journal_unavailable'));

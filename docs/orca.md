@@ -110,7 +110,8 @@ Once it runs:
 
 Both write to `ades/orca/dispatch.sqlite` in ADE Call's state directory before
 invoking the CLI, keyed by the server's request ID. An accepted receipt is reused
-on repeat, and an uncertain operation blocks further sends to the project, as
+on repeat. An uncertain operation blocks the project in messenger mode and
+its workspace in agent mode (all workspaces if the destination is unknown), as
 described in [delivery safety](delivery-safety.md). The model's receipt is short:
 `SENT: …` or `STARTED: … terminal s4b7e01c`, followed by "accepted does not mean
 processed or finished".
