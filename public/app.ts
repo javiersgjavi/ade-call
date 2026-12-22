@@ -62,7 +62,7 @@ import { RecordingPanel } from './recording-panel.js';
 import { browserRows, browserNote, type PairedBrowser } from './browser-list.js';
 import { PairDevice, type PairInvite } from './pair-device.js';
 import { play } from './sounds.js';
-import { InstructionsSync, modelName, modelProvider, optionLabel, VOICE_FIELDS, type VoiceValues } from './voice-settings.js';
+import { InstructionsSync, modelName, modelProvider, optionLabel, VOICE_FIELDS } from './voice-settings.js';
 import { Tour, tourSeen, markTourSeen, type SettingsTab } from './tour.js';
 import { t, locale, isMessageKey, storedPreference, storePreference, voiceLanguages } from './i18n.js';
 const recordings = new RecordingPanel();
@@ -786,15 +786,15 @@ const VOICE_SELECTS = { model: 'setting-model', reasoning: 'setting-reasoning', 
 let voiceSaved: VoiceSettingsResponse | null = null, settingsBusy = false, settingsRequest = 0;
 const instructionsSync = new InstructionsSync();
 // Each voice choice is saved as soon as it is made, one request at a time and in order.
-const pendingVoice: Partial<VoiceValues> = {};
+const pendingVoice: Record<string, string | undefined> = {};
 let voiceQueue: Promise<void> = Promise.resolve();
 const settingRow = (field: VoiceSettingField) => $(VOICE_SELECTS[field]).closest<HTMLElement>('.setting')!;
-function rowState(field: VoiceSettingField, state: 'saving' | 'saved' | 'error' | '') {
-  const row = settingRow(field), mark = row.querySelector<HTMLElement>('.setting-saved')!;
+function rowState(row: HTMLElement, state: 'saving' | 'saved' | 'error' | '') {
+  const mark = row.querySelector<HTMLElement>('.setting-saved')!;
   if (state) row.dataset.state = state; else delete row.dataset.state;
   mark.textContent = state === 'saving' ? t('settings.savingShort') : state === 'saved' ? t('settings.savedShort') : state === 'error' ? t('settings.errorShort') : '';
   clearTimeout(Number(row.dataset.timer || 0));
-  if (state === 'saved') row.dataset.timer = String(setTimeout(() => rowState(field, ''), 2500));
+  if (state === 'saved') row.dataset.timer = String(setTimeout(() => rowState(row, ''), 2500));
 }
 // Only the settings of the chosen model's provider are shown; the others keep their values.
 function showProviderRows(model: string) {
@@ -802,23 +802,21 @@ function showProviderRows(model: string) {
   for (const row of $('voice-form').querySelectorAll<HTMLElement>('.setting[data-provider]')) row.hidden = row.dataset.provider !== provider;
   for (const group of $('voice-form').querySelectorAll<HTMLElement>('.setting-group')) group.hidden = ![...group.querySelectorAll<HTMLElement>('.setting')].some(row => !row.hidden);
 }
-function saveVoiceField(field: VoiceSettingField, value: string) {
+function saveVoiceField(field: string, value: string, row: HTMLElement, data: Record<string, unknown>) {
   if (field === 'model') showProviderRows(value);
-  pendingVoice[field] = value; rowState(field, 'saving'); formStatus('voice-status', '');
+  pendingVoice[field] = value; rowState(row, 'saving'); formStatus('voice-status', '');
   voiceQueue = voiceQueue.then(async () => {
     if (pendingVoice[field] !== value) return; // A later choice of the same field replaces this one.
-    if (voiceSaved?.settings[field] === value) { delete pendingVoice[field]; rowState(field, 'saved'); return; }
     try {
       settingsRequest++;
-      const result = await api('/api/settings/voice', { [field]: value }) as VoiceSettingsResponse;
-      if (pendingVoice[field] === value) delete pendingVoice[field];
-      showVoiceSettings(result); rowState(field, 'saved');
+      const result = await api('/api/settings/voice', data);
+      if (pendingVoice[field] === value) { delete pendingVoice[field]; rowState(row, 'saved'); }
+      showVoiceSettings(result);
       void refreshVoice();
     } catch (error) {
-      if (pendingVoice[field] === value) delete pendingVoice[field];
-      rowState(field, 'error');
+      if (pendingVoice[field] === value) { delete pendingVoice[field]; rowState(row, 'error'); }
       formStatus('voice-status', errorMessage(error), 'error');
-      if (voiceSaved) { $(VOICE_SELECTS[field]).value = voiceSaved.settings[field]; showProviderRows($('setting-model').value); }
+      if (voiceSaved) showVoiceSettings(voiceSaved);
       void loadVoiceSettings();
     }
   });
@@ -832,13 +830,41 @@ function formStatus(id: FormStatus, text: string, state: 'ok' | 'error' | '' = '
 }
 function lockSettings() {
   const locked = !voiceSaved || settingsBusy || localCall(), busy = (...ids: KeyButton[]) => ids.some(id => $(id).hasAttribute('aria-busy'));
-  for (const id of Object.values(VOICE_SELECTS)) $(id).disabled = locked;
+  for (const select of $('voice-form').querySelectorAll('select')) select.disabled = locked;
   for (const id of ['save-key', 'remove-key', 'openai-key'] as const) $(id).disabled = locked || busy('save-key', 'remove-key');
   for (const id of ['save-gemini-key', 'remove-gemini-key', 'gemini-key'] as const) $(id).disabled = locked || busy('save-gemini-key', 'remove-gemini-key');
   for (const id of ['save-instructions', 'custom-instructions'] as const) $(id).disabled = locked || busy('save-instructions');
   for (const id of AGENT_FIELDS) $(id).disabled = locked || !agentSaved || $('save-agent').hasAttribute('aria-busy');
   const note = locked && voiceSaved ? t('settings.inCall') : '';
   if (note || $('voice-status').textContent === t('settings.inCall')) formStatus('voice-status', note);
+}
+// Keep the same rows while saving so the focused control and the save marks
+// survive updates. A replacement agent gets its own row and pending choice.
+function showDestinationVoices(result: VoiceSettingsResponse, provider: VoiceProvider) {
+  const field = provider === 'gemini' ? 'geminiVoice' : 'voice';
+  const base = settingRow(field), group = base.parentElement!;
+  const rows = new Map([...group.querySelectorAll<HTMLElement>('[data-destination]')].map(row => [row.dataset.destination, row]));
+  for (const { id, name, agent, voices } of result.destinations) {
+    const key = `destination-${provider}-${id}`;
+    const row = rows.get(id) || base.cloneNode(true) as HTMLElement;
+    const select = row.querySelector('select')!, label = row.querySelector('label')!;
+    if (!rows.has(id)) {
+      delete row.dataset.field; delete row.dataset.timer; delete label.dataset.i18n;
+      row.dataset.destination = id; rowState(row, '');
+      label.htmlFor = select.id = key;
+      select.onchange = () => saveVoiceField(key, select.value, row, { destination: id, provider, voice: select.value || null });
+      group.append(row);
+    }
+    rows.delete(id);
+    label.textContent = agent ? t('stage.agent', { name }) : name;
+    const inherited = optionLabel(field, $(VOICE_SELECTS[field]).value);
+    const selected = pendingVoice[key] ?? voices[provider] ?? '';
+    const values = new Set(result.options[field]);
+    if (selected) values.add(selected);
+    select.replaceChildren(option('', t('settings.inheritVoice', { voice: inherited })), ...[...values].map(value => option(value, optionLabel(field, value))));
+    select.value = selected;
+  }
+  for (const row of rows.values()) row.remove();
 }
 // The instructions textarea is filled only by loadVoiceSettings and by its own
 // save, as InstructionsSync decides; other answers may be older than either.
@@ -851,6 +877,8 @@ function showVoiceSettings(result: VoiceSettingsResponse) {
     // A choice still being saved keeps what the person picked.
     select.value = pendingVoice[field] ?? result.settings[field];
   }
+  showDestinationVoices(result, 'realtime');
+  showDestinationVoices(result, 'gemini');
   showProviderRows($('setting-model').value);
   const source = result.key.source || 'none';
   $('key-state').dataset.state = source;
@@ -895,7 +923,10 @@ async function saveSettings(button: KeyButton, status: FormStatus, path: '/api/s
   } finally { $(button).removeAttribute('aria-busy'); lockSettings(); }
 }
 $('voice-form').onsubmit = event => event.preventDefault();
-for (const field of VOICE_FIELDS) $(VOICE_SELECTS[field]).onchange = () => saveVoiceField(field, $(VOICE_SELECTS[field]).value);
+for (const field of VOICE_FIELDS) {
+  const select = $(VOICE_SELECTS[field]);
+  select.onchange = () => saveVoiceField(field, select.value, settingRow(field), { [field]: select.value });
+}
 // Agent mode (docs/agent-mode.md): one agent the voice speaks as, chosen by
 // name from what each ADE has. Saved with its button; applies from the next call.
 let agentSaved: AgentSettingsResponse | null = null, agentRequest = 0;
@@ -958,8 +989,10 @@ $('agent-form').onsubmit = async event => {
     showAgentSettings(result);
     formStatus('agent-status', result.agent ? t('settings.agentSaved', { name: result.name || '' }) : t('settings.agentCleared'), 'ok');
     // The switch shows the new entry; a page on the agent reloads its view.
-    if (backend === AGENT) void boot();
+    if (backend === AGENT) await boot();
     else void api('/api/status').then(status => { renderAdes(status.ades); showVoice(status); }).catch(() => { /* The next boot shows it. */ });
+    // Load the new destination after boot has settled on the current view.
+    void loadVoiceSettings();
   } catch (error) {
     formStatus('agent-status', errorMessage(error), 'error');
   } finally { $('save-agent').removeAttribute('aria-busy'); lockSettings(); }

@@ -28,8 +28,15 @@ The agent has its own conversation (history, calls and notices), separate from t
 ADE's. Renaming it keeps that conversation; choosing another project, thread,
 workspace or ADE starts a new one.
 
-The same setting is the `agent` object of `config.json`; written by hand, it
-needs a restart:
+In **Settings → Voice → Voices by destination**, the pinned agent and its ADE
+each have a voice selector. For example, set the agent to Cedar and T3 to Marin
+to hear who you called. **Default** follows the shared voice for that provider.
+Renaming the agent keeps its choice. Pinning a different conversation or
+workspace gives it a separate choice. Pin the original agent again to restore
+its voice. OpenAI and Gemini remember their choices independently.
+
+The `agent` object of `config.json` selects the pinned agent. Editing it by hand
+requires a restart.
 
 ```json
 {

@@ -14,7 +14,7 @@ import { REALTIME_DEFAULTS, RealtimeCalls } from './voice/realtime.mjs';
 import { GEMINI_DEFAULTS, GeminiCalls, isGeminiModel, type Socket as AudioSocket } from './voice/gemini.mjs';
 import { WebSocketServer } from 'ws';
 import type { Duplex } from 'node:stream';
-import { CONFIG_FIELDS, INSTRUCTIONS_FIELD, MAX_INSTRUCTIONS, VOICE_FIELDS, readConfig, updateConfig, validateInstructions, validateKey, validateVoiceSettings, voiceOptions, type VoiceSettings } from './voice/settings.mjs';
+import { CONFIG_FIELDS, INSTRUCTIONS_FIELD, MAX_INSTRUCTIONS, VOICE_FIELDS, changeDestinationVoice, readConfig, readDestinationVoices, updateConfig, validateInstructions, validateKey, validateVoiceSettings, voiceOptions, type VoiceSettings } from './voice/settings.mjs';
 import { ProjectContext } from './conversation/context.mjs';
 import { ades, getAde } from './adapters/registry.mjs';
 import { t3AgentAde } from './direct/t3-agent.mjs';
@@ -58,9 +58,10 @@ const ADMINISTRATOR = 'administrator';
 const accessStreams = new Map<http.ServerResponse, { deviceId: string; end: () => void }>();
 const port = Number(process.env.PORT || 8787);
 let shuttingDown = false;
-// The voice settings of the next call, the same for every ADE.
+// Shared settings and the default voice of each provider.
 const realtimeSettings: VoiceSettings = { ...REALTIME_DEFAULTS, geminiVoice: GEMINI_DEFAULTS.voice };
 for (const field of VOICE_FIELDS) realtimeSettings[field] = text(config[CONFIG_FIELDS[field]]) || realtimeSettings[field];
+let destinationVoices = readDestinationVoices(config.destinationVoices);
 // The owner's custom instructions (Settings → Voice), appended to every call's prompt.
 let customInstructions: string | undefined;
 try { customInstructions = validateInstructions(config[INSTRUCTIONS_FIELD]); }
@@ -71,11 +72,14 @@ try { agent = agentConfig(config.agent); }
 catch (error) { throw new Error(`config.json agent: ${errorMessage(error)}`, { cause: error }); }
 // The provider of the next call: the configured model decides.
 const provider = (): VoiceProvider => isGeminiModel(realtimeSettings.model) ? 'gemini' : 'realtime';
-const geminiSettings = () => ({ model: realtimeSettings.model, voice: realtimeSettings.geminiVoice });
+const settingsFor = (id: string) => ({
+  realtime: { ...realtimeSettings, voice: destinationVoices[id]?.realtime ?? realtimeSettings.voice },
+  gemini: { model: realtimeSettings.model, voice: destinationVoices[id]?.gemini ?? realtimeSettings.geminiVoice }
+});
 const providerKey = () => provider() === 'gemini' ? geminiKey() : openaiKey();
 // Voice exists only for an ADE with direct tools (src/direct). Each ADE has
 // one engine per provider; only the configured provider's starts calls.
-interface Runtime { adapter: Ade; backend: string; context: ProjectContext; discovery: Discovery; realtime: RealtimeCalls | null; gemini: GeminiCalls | null; watch: ThreadWatch | ScreenWatch | null }
+interface Runtime { adapter: Ade; backend: string; voiceId: string; context: ProjectContext; discovery: Discovery; realtime: RealtimeCalls | null; gemini: GeminiCalls | null; watch: ThreadWatch | ScreenWatch | null }
 type Engine = RealtimeCalls | GeminiCalls;
 const engines = (r: Runtime) => [r.realtime, r.gemini].filter((e): e is Engine => !!e);
 const activeEngine = (r: Runtime): Engine | null => provider() === 'gemini' ? r.gemini : r.realtime;
@@ -87,6 +91,10 @@ const runtimes = new Map<string, Runtime>();
 // pinned agent, with its own conversation, calls and notices. The ADEs keep
 // their messenger voice, so the owner can call either at any time.
 const AGENT = 'agent';
+// Agent identity follows the conversation target even when it is renamed.
+// An old Settings page cannot apply its choice to a newly pinned agent.
+const agentId = (target: AgentConfig) => 'agent-' + createHash('sha256')
+  .update(JSON.stringify([target.ade, target.projectId, target.threadId, target.worktreeId, target.provider])).digest('base64url');
 // The pinned project's id and name, as Settings or the first read found them.
 let agentProject: { id: string; name: string } | undefined;
 function createRuntime(adapter: Ade, backend: string, pinned?: AgentConfig): Runtime {
@@ -98,7 +106,7 @@ function createRuntime(adapter: Ade, backend: string, pinned?: AgentConfig): Run
   const discovery = (pinned && runtimes.get(adapter.id)?.discovery) || new Discovery(adapter);
   const context = new ProjectContext({ state: adeState, store, publish: scopedPublish, backend,
     capabilities: adapter.capabilities, readCatalog: adapter.promptCatalog, readCatalogThreads: adapter.promptThreads, readOverview: () => discovery.read(), readThread: adapter.readThread });
-  const runtime: Runtime = { adapter, backend, context, discovery, realtime: null, gemini: null, watch: null };
+  const runtime: Runtime = { adapter, backend, voiceId: pinned ? agentId(pinned) : backend, context, discovery, realtime: null, gemini: null, watch: null };
   // Follows threads that accepted a delivery, only where the ADE can read
   // their messages; for an Orca agent, its screen tells when it has answered.
   // Notices go to the call of the same conversation.
@@ -115,8 +123,9 @@ function createRuntime(adapter: Ade, backend: string, pinned?: AgentConfig): Run
   if (ade) {
     const delivered = (thread: { threadId: string; runId: string | null; link: string | null; project: string }, conversationId?: string) => runtime.watch?.add({ ...thread, conversationId });
     const read = (threadId: string) => runtime.watch?.markRead(threadId);
-    runtime.realtime = new RealtimeCalls({ key: openaiKey(), ade, context, publish: scopedPublish, store, settings: realtimeSettings, instructions: customInstructions, delivered, read });
-    runtime.gemini = new GeminiCalls({ key: geminiKey(), ade, context, publish: scopedPublish, store, settings: geminiSettings(), instructions: customInstructions, delivered, read });
+    const settings = settingsFor(runtime.voiceId);
+    runtime.realtime = new RealtimeCalls({ key: openaiKey(), ade, context, publish: scopedPublish, store, settings: settings.realtime, instructions: customInstructions, delivered, read });
+    runtime.gemini = new GeminiCalls({ key: geminiKey(), ade, context, publish: scopedPublish, store, settings: settings.gemini, instructions: customInstructions, delivered, read });
   }
   return runtime;
 }
@@ -150,8 +159,15 @@ function runtime(id: string) {
 }
 function voiceBusy() { return [...runtimes.values()].some(r => engines(r).some(e => e.busy)); }
 function toolsRunning() { return [...runtimes.values()].some(r => engines(r).some(e => e.working)); }
+function voiceDestinations() {
+  return [...runtimes.values()].filter(r => r.realtime).map(({ voiceId, backend, adapter }) => ({
+    id: voiceId, agent: backend === AGENT, name: backend === AGENT ? agentName() || adapter.name : adapter.name,
+    voices: destinationVoices[voiceId] || {}
+  }));
+}
 function voiceState(): VoiceSettingsResponse {
   return { settings: { ...realtimeSettings }, options: voiceOptions(realtimeSettings), busy: voiceBusy(), provider: provider(),
+    destinations: voiceDestinations(),
     key: { set: !!openaiKey(), source: configKey ? 'config' : envKey ? 'env' : null },
     geminiKey: { set: !!geminiKey(), source: configGeminiKey ? 'config' : envGeminiKey ? 'env' : null },
     instructions: customInstructions || '', instructionsMax: MAX_INSTRUCTIONS };
@@ -161,9 +177,10 @@ function voiceState(): VoiceSettingsResponse {
 function saveVoice(res: http.ServerResponse, changes: Record<string, unknown>, apply: () => void) {
   try { updateConfig(configPath, changes); } catch (error) { return json(res, 500, { error: errorMessage(error) }); }
   apply();
-  for (const { realtime, gemini } of runtimes.values()) {
-    realtime?.configure({ settings: realtimeSettings, key: openaiKey() ?? null, instructions: customInstructions ?? null });
-    gemini?.configure({ settings: geminiSettings(), key: geminiKey() ?? null, instructions: customInstructions ?? null });
+  for (const { realtime, gemini, voiceId } of runtimes.values()) {
+    const settings = settingsFor(voiceId);
+    realtime?.configure({ settings: settings.realtime, key: openaiKey() ?? null, instructions: customInstructions ?? null });
+    gemini?.configure({ settings: settings.gemini, key: geminiKey() ?? null, instructions: customInstructions ?? null });
   }
   return json(res, 200, voiceState());
 }
@@ -333,6 +350,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/settings/voice') {
       const data = await body(req, 4096);
       if (voiceBusy()) return json(res, 409, { error: 'End the call before changing the voice settings.' });
+      if (Object.hasOwn(data, 'destination')) {
+        let next;
+        try { next = changeDestinationVoice(data, voiceDestinations(), destinationVoices, realtimeSettings); }
+        catch (error) { return json(res, 400, { error: errorMessage(error) }); }
+        return saveVoice(res, { destinationVoices: Object.keys(next).length ? next : undefined }, () => { destinationVoices = next; });
+      }
       let next: VoiceSettings;
       try { next = validateVoiceSettings(data, realtimeSettings); } catch (error) { return json(res, 400, { error: errorMessage(error) }); }
       const changed = VOICE_FIELDS.filter(field => Object.hasOwn(data, field));
@@ -421,7 +444,7 @@ if (agent && !agent.name) {
         availability: status, limitation: adapter.limitation, conversation: store.conversation(backend), lastCall: store.meta<CallHistory>(`call:${backend}`),
         voiceReady: !!(providerKey() && voice), runtime: status?.state || 'unreachable',
         voiceModel: { provider: provider(), model: realtimeSettings.model, reasoning: realtimeSettings.reasoning, eagerness: realtimeSettings.eagerness, noiseReduction: realtimeSettings.noiseReduction,
-          voice: provider() === 'gemini' ? realtimeSettings.geminiVoice : realtimeSettings.voice },
+          voice: voice?.voice ?? (provider() === 'gemini' ? realtimeSettings.geminiVoice : realtimeSettings.voice) },
         voiceActive: engines(current).flatMap(e => [...e.sessions.keys()]),
         agent: agent ? { ade: agent.ade, name: agentName() } : null,
         // Any ADE: a call active or connecting, or a tool still running. The

@@ -400,10 +400,49 @@ test('voice settings: readable option names, only changed fields sent, a key fie
   for (const [name, panel] of tabs) { assert.match(tag(panel), new RegExp(`role="tabpanel" aria-labelledby="tab-${name}"`)); assert.equal(/\shidden[\s>]/.test(tag(panel)), name !== 'general', `#${panel} starts ${name === 'general' ? 'shown' : 'hidden'}`); }
   // Voice choices save themselves: no Save button, one request per changed select.
   assert.doesNotMatch(html, /id="save-voice"/);
-  assert.match(app, /\$\(VOICE_SELECTS\[field\]\)\.onchange = \(\) => saveVoiceField\(field,/);
-  assert.match(app, /api\('\/api\/settings\/voice', \{ \[field\]: value \}\)/);
+  assert.match(app, /select\.onchange = \(\) => saveVoiceField\(field, select\.value, settingRow\(field\), \{ \[field\]: select\.value \}\)/);
+  assert.match(app, /api\('\/api\/settings\/voice', data\)/);
   assert.match(app, /\$\('openai-key'\)\.value = ''/, 'the typed key is cleared');
   assert.match(app, /'\/api\/settings\/key', \{ key: null \}/);
+});
+
+test('destination voice rows follow each provider, save the correct agent and reset to the shared default', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const { optionLabel } = await import('../public/voice-settings.js');
+  type Choice = { value: string; text: string };
+  class Row {
+    dataset: Record<string, string> = {};
+    label = { dataset: { i18n: 'settings.voiceName' }, htmlFor: '', textContent: '' };
+    select = { id: '', value: '', onchange: () => {}, options: [] as Choice[], replaceChildren(...options: Choice[]) { this.options = options; } };
+    constructor(readonly group: Set<Row>) {}
+    querySelector(tag: string) { return tag === 'label' ? this.label : this.select; }
+    cloneNode() { return new Row(this.group); }
+    remove() { this.group.delete(this); }
+    get parentElement() { return { querySelectorAll: () => this.group, append: (row: Row) => this.group.add(row) }; }
+  }
+  const voice = new Row(new Set()), geminiVoice = new Row(new Set()), pendingVoice: Record<string, string> = {};
+  const sent: string[] = [];
+  const scope = { settingRow: (field: 'voice' | 'geminiVoice') => ({ voice, geminiVoice })[field], VOICE_SELECTS: { voice: 'marin', geminiVoice: 'Kore' },
+    $: (value: string) => ({ value }), option: (value: string, text: string) => ({ value, text }), t, optionLabel, pendingVoice, rowState() {},
+    saveVoiceField: (_key: string, _value: string, _row: Row, data: unknown) => sent.push(JSON.stringify(data)) };
+  const render = runInNewContext(app.slice(app.indexOf('function showDestinationVoices('), app.indexOf('function showVoiceSettings(')) + '\nshowDestinationVoices', scope);
+  const result = { options: { voice: ['marin', 'cedar'], geminiVoice: ['Kore', 'Puck'] }, destinations: [
+    { id: 't3', name: 'T3', agent: false, voices: {} }, { id: 'agent-a', name: 'Helper', agent: true, voices: { realtime: 'cedar' } }
+  ] };
+  render(result, 'realtime'); render(result, 'gemini');
+  const [ade, agent] = [...voice.group], gemini = [...geminiVoice.group][1];
+  assert.equal(ade.select.value, ''); assert.equal(ade.select.options[0].text, 'Default (Marin)');
+  assert.equal(agent.label.textContent, t('stage.agent', { name: 'Helper' }));
+  assert.equal(agent.label.htmlFor, agent.select.id); assert.equal(agent.select.value, 'cedar');
+  assert.equal(gemini.select.value, ''); assert.equal(gemini.select.options[0].text, 'Default (Kore)');
+  gemini.select.value = 'Puck'; gemini.select.onchange();
+  agent.select.value = ''; agent.select.onchange();
+  assert.deepEqual(sent.map(s => JSON.parse(s)), [{ destination: 'agent-a', provider: 'gemini', voice: 'Puck' }, { destination: 'agent-a', provider: 'realtime', voice: null }]);
+  pendingVoice[agent.select.id] = '';
+  render(result, 'realtime');
+  assert.equal(agent.select.value, '', 'an earlier save cannot overwrite a pending reset');
+  result.destinations.pop(); render(result, 'realtime');
+  assert.deepEqual([...voice.group], [ade], 'unpinning removes the agent row');
 });
 
 test('custom instructions: only a current load or their own save fill the textarea, whatever order answers arrive in', async () => {

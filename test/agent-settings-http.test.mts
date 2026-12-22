@@ -45,6 +45,9 @@ test('agent mode settings: authenticated, checked against the ADE, saved, applie
   const post = (data: unknown, headers: Record<string, string> = bearer) => call('/api/settings/agent', { method: 'POST', headers, body: JSON.stringify(data) });
   const config = () => JSON.parse(readFileSync(configPath, 'utf8'));
   const status = async (backend = 't3') => (await call(`/api/status?backend=${backend}`, { headers: bearer })).body;
+  const voices = async () => (await call('/api/settings/voice', { headers: bearer })).body;
+  const setVoice = (data: unknown) => call('/api/settings/voice', { method: 'POST', headers: bearer, body: JSON.stringify(data) });
+  const activeVoices = async () => Promise.all(['t3', 'orca', 'agent'].map(async id => (await status(id)).voiceModel.voice));
 
   // Authentication and origin, as for every other API route.
   assert.equal((await call('/api/settings/agent')).status, 401);
@@ -81,9 +84,34 @@ test('agent mode settings: authenticated, checked against the ADE, saved, applie
     [['t3', 'T3', 't3', false], ['orca', 'Orca', 'orca', false], ['agent', 'Ana', 't3', true]]);
   const own = await status('agent');
   assert.equal(own.backend, 'agent');
+  // The actual engines behind status start with the shared defaults. The
+  // personal agent can use a different voice even when it runs in T3.
+  const destinations = (await voices()).destinations;
+  assert.deepEqual(destinations.map((d: { name: string }) => d.name), ['T3', 'Orca', 'Ana']);
+  const destination = destinations[2].id;
+  assert.deepEqual(await activeVoices(), ['marin', 'marin', 'marin']);
+  const choice = { destination, provider: 'realtime', voice: 'cedar' };
+  for (const bad of [{ ...choice, voice: 'Puck' }, { ...choice, provider: 'gemini' }, { ...choice, provider: 'other' },
+    { ...choice, destination: '__proto__' }, { ...choice, destination: 'agent' }, { ...choice, voice: 1 }, { ...choice, model: 'gemini-3.8-live' }])
+    assert.equal((await setVoice(bad)).status, 400, JSON.stringify(bad));
+  assert.equal(config().destinationVoices, undefined);
+  assert.equal((await setVoice(choice)).status, 200);
+  assert.deepEqual(await activeVoices(), ['marin', 'marin', 'cedar']);
+  assert.equal((await setVoice({ destination: 't3', provider: 'realtime', voice: 'marin' })).status, 200);
+  await setVoice({ voice: 'cedar' });
+  assert.deepEqual(await activeVoices(), ['marin', 'cedar', 'cedar'], 'only the inheriting ADE follows the default');
+  await setVoice({ model: 'gemini-3.8-live' });
+  assert.deepEqual(await activeVoices(), ['Kore', 'Kore', 'Kore']);
+  await setVoice({ destination, provider: 'gemini', voice: 'Puck' });
+  await setVoice({ destination: 't3', provider: 'gemini', voice: 'Charon' });
+  assert.deepEqual(await activeVoices(), ['Charon', 'Kore', 'Puck']);
+  assert.deepEqual(config().destinationVoices[destination], { realtime: 'cedar', gemini: 'Puck' });
+  assert.equal((await status('agent')).conversation.id, own.conversation.id);
   // A new name keeps the agent's conversation; another agent starts its own.
   assert.equal((await post({ agent: { ade: 't3', projectId: 'test-project', name: 'Bea' } })).status, 200);
   assert.equal((await status('agent')).conversation.id, own.conversation.id);
+  assert.equal((await voices()).destinations[2].id, destination);
+  assert.deepEqual(await activeVoices(), ['Charon', 'Kore', 'Puck']);
 
   // An Orca agent replaces it; its name defaults to the project's.
   const orca = await post({ agent: { ade: 'orca', projectId: 'orca-project', worktreeId: 'orca-project::/demo-orca', provider: 'claude' } });
@@ -91,16 +119,33 @@ test('agent mode settings: authenticated, checked against the ADE, saved, applie
   assert.equal((await status()).agent.ade, 'orca');
   assert.notEqual((await status('agent')).conversation.id, own.conversation.id);
   assert.equal((await status()).ades.at(-1).name, 'Orca project', 'the project name by default');
+  assert.deepEqual(await activeVoices(), ['Charon', 'Kore', 'Kore']);
+  assert.equal((await setVoice(choice)).status, 400, 'a stale page cannot write to a different agent');
+  const orcaId = (await voices()).destinations[2].id;
+  await setVoice({ destination: orcaId, provider: 'gemini', voice: 'Leda' });
 
   // It survives a restart.
   await stop(); await start();
   assert.equal((await status()).agent.ade, 'orca');
+  assert.deepEqual(await activeVoices(), ['Charon', 'Kore', 'Leda']);
+  await setVoice({ destination: orcaId, provider: 'gemini', voice: null });
+  assert.equal((await status('agent')).voiceModel.voice, 'Kore');
+  assert.equal(config().destinationVoices[orcaId], undefined);
+  await post({ agent: saved.body.agent });
+  assert.deepEqual(await activeVoices(), ['Charon', 'Kore', 'Puck'], 'pinning the original agent restores its voice');
+  await setVoice({ destination, provider: 'gemini', voice: null });
+  await setVoice({ destination: 't3', provider: 'gemini', voice: null });
+  await setVoice({ model: 'gpt-realtime-2.1', voice: 'marin' });
+  assert.deepEqual(await activeVoices(), ['marin', 'marin', 'cedar'], 'the Realtime selection survives independent Gemini changes');
+  await setVoice({ ...choice, voice: null });
+  await setVoice({ ...choice, destination: 't3', voice: null });
+  assert.equal(config().destinationVoices, undefined);
 
   // Off, even from a page that is on the agent: it leaves the switch.
   const off = await call('/api/settings/agent?backend=agent', { method: 'POST', headers: bearer, body: JSON.stringify({ agent: null }) });
   assert.equal(off.status, 200);
   assert.equal(off.body.agent, null);
-  assert.deepEqual(config(), { otherTool: 'kept' });
+  assert.deepEqual(config(), { otherTool: 'kept', realtimeModel: 'gpt-realtime-2.1', realtimeVoice: 'marin' });
   assert.equal((await status()).agent, null);
   assert.equal((await call('/api/status?backend=agent', { headers: bearer })).status, 404);
 
