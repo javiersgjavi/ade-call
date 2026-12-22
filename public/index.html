@@ -197,23 +197,29 @@
         </div>
         </fieldset>
         <fieldset class="setting-group">
-          <legend data-i18n="settings.groupConversation">Conversation</legend>
+          <legend data-i18n="settings.destinationVoices">Voices by destination</legend>
         <div class="setting" data-field="voice" data-provider="realtime">
           <div class="setting-text">
-            <div class="setting-label"><label for="setting-voice" data-i18n="settings.voiceName">Voice</label><span class="setting-saved" aria-hidden="true"></span></div>
+            <div class="setting-label"><label for="setting-voice" data-i18n="settings.voiceName">Default voice</label><span class="setting-saved" aria-hidden="true"></span></div>
           </div>
           <div class="setting-control">
             <select id="setting-voice"></select>
           </div>
         </div>
+        </fieldset>
+        <fieldset class="setting-group" hidden>
+          <legend data-i18n="settings.destinationVoices">Voices by destination</legend>
         <div class="setting" data-field="geminiVoice" data-provider="gemini" hidden>
           <div class="setting-text">
-            <div class="setting-label"><label for="setting-gemini-voice" data-i18n="settings.voiceName">Voice</label><span class="setting-saved" aria-hidden="true"></span></div>
+            <div class="setting-label"><label for="setting-gemini-voice" data-i18n="settings.voiceName">Default voice</label><span class="setting-saved" aria-hidden="true"></span></div>
           </div>
           <div class="setting-control">
             <select id="setting-gemini-voice"></select>
           </div>
         </div>
+        </fieldset>
+        <fieldset class="setting-group">
+          <legend data-i18n="settings.groupConversation">Conversation</legend>
         <div class="setting" data-field="eagerness" data-provider="realtime">
           <div class="setting-text">
             <div class="setting-label"><label for="setting-eagerness" data-i18n="settings.eagerness">Turn taking</label><span class="setting-saved" aria-hidden="true"></span></div>

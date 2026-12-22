@@ -90,8 +90,12 @@ export interface AgentSettingsResponse {
 // geminiVoice applies when the model is a Gemini Live model; the others, except model, to OpenAI Realtime.
 export type VoiceSettingField = 'model' | 'voice' | 'reasoning' | 'eagerness' | 'noiseReduction' | 'transcriptionModel' | 'geminiVoice';
 export type KeyState = { set: boolean; source: 'config' | 'env' | null };
+export interface VoiceDestination {
+  id: string; name: string; agent: boolean; voices: Partial<Record<VoiceProvider, string>>;
+}
 export interface VoiceSettingsResponse {
   settings: Record<VoiceSettingField, string>; options: Record<VoiceSettingField, string[]>;
+  destinations: VoiceDestination[];
   // key: the OpenAI key; geminiKey: the Gemini API key. provider: the one the model in use needs.
   key: KeyState; geminiKey: KeyState; provider: VoiceProvider; busy: boolean;
   // The owner's custom instructions ('' when none) and their maximum length.

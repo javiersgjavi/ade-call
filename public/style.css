@@ -942,6 +942,7 @@ audio { display: block; width: 100%; max-width: 320px; height: 40px; margin: 14p
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px); align-items: center; gap: 6px 16px; min-width: 0; }
 .setting-text { min-width: 0; }
 .setting label { display: block; font-size: 15px; font-weight: 600; color: var(--text); }
+.setting[data-destination] label { overflow-wrap: anywhere; }
 .settings-section .setting .fine { margin: 3px 0 0; font-size: 13px; }
 .setting-control { min-width: 0; }
 .setting-control select { background-color: var(--surface); }

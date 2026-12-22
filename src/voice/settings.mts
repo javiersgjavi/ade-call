@@ -3,6 +3,7 @@ import { dirname, join, basename } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { ENUMS, REALTIME_MODELS, type RealtimeSettings } from './realtime.mjs';
 import { GEMINI_MODELS, GEMINI_VOICES } from './gemini.mjs';
+import type { VoiceDestination } from '../shared/contracts.mjs';
 
 // The voice settings Settings can change, server-wide, and how config.json
 // keeps them. The key is accepted here but never returned: callers only learn
@@ -32,6 +33,37 @@ export function voiceOptions(current: VoiceSettings): Record<VoiceField, string[
 }
 
 export class SettingsError extends Error {}
+
+// Keep inactive agents' choices as well. Only active destinations are exposed
+// to the page. A voice configured by hand is allowed, as for the defaults.
+export type DestinationVoices = Record<string, VoiceDestination['voices']>;
+export function readDestinationVoices(input: unknown = {}): DestinationVoices {
+  const invalid = new SettingsError('Invalid config.json destinationVoices.');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid;
+  for (const voices of Object.values(input)) {
+    if (!voices || typeof voices !== 'object' || Array.isArray(voices)) throw invalid;
+    for (const [provider, value] of Object.entries(voices))
+      if ((provider !== 'realtime' && provider !== 'gemini') || typeof value !== 'string' || !value.trim()) throw invalid;
+  }
+  return input as DestinationVoices;
+}
+
+/** Patch exactly one destination and provider. A null voice restores inheritance. */
+export function changeDestinationVoice(input: Record<string, unknown>, destinations: VoiceDestination[], current: DestinationVoices, defaults: VoiceSettings): DestinationVoices {
+  const { destination, provider, voice } = input;
+  if (Object.keys(input).length !== 3 || typeof destination !== 'string' || !destinations.some(d => d.id === destination)
+    || (provider !== 'realtime' && provider !== 'gemini')) throw new SettingsError('Invalid voice destination or provider.');
+  const choices = { ...current[destination] };
+  if (voice === null) delete choices[provider];
+  else {
+    const options = voiceOptions(defaults)[provider === 'gemini' ? 'geminiVoice' : 'voice'];
+    if (typeof voice !== 'string' || (!options.includes(voice) && voice !== choices[provider])) throw new SettingsError('Invalid voice for this provider.');
+    choices[provider] = voice;
+  }
+  const next = { ...current };
+  if (Object.keys(choices).length) next[destination] = choices; else delete next[destination];
+  return next;
+}
 
 /** The settings after applying `input`, which may omit fields. Any unknown
  * field, non-string or value outside voiceOptions(current) is refused. */
